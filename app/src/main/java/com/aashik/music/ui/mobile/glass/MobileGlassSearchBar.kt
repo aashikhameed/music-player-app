@@ -50,10 +50,7 @@ fun MobileGlassSearchBar(
             modifier = Modifier
                 .weight(1f)
                 .height(40.dp)
-                .mobileLiquidGlass(
-                    shape = SearchCapsuleShape,
-                    tintColor = MobileTheme.text.copy(alpha = 0.08f)
-                )
+                .floatingLiquidGlass(elementHeight = 40.dp)
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {

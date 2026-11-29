@@ -33,10 +33,7 @@ fun MobileGlassSegmentedPill(
     Box(
         modifier = modifier
             .height(height)
-            .mobileLiquidGlass(
-                shape = containerShape,
-                tintColor = MobileTheme.text.copy(alpha = 0.08f)
-            )
+            .floatingLiquidGlass(elementHeight = height)
             .padding(3.dp),
         contentAlignment = Alignment.Center
     ) {

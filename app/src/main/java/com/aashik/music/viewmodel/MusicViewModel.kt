@@ -1980,7 +1980,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             updateFolderList()
             updateArtworkCacheSize()
 
-            val preloadLimit = minOf(20, originalSongs.size)
+            val preloadLimit = originalSongs.size
             val preloadPaths = ArrayList<String>(preloadLimit)
             for (i in 0 until preloadLimit) {
                 preloadPaths.add(originalSongs[i].path)
@@ -2068,8 +2068,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _songs.value = originalSongs
             updateFolderList()
 
-            // Background prefetch for cover art (first 20 visible items)
-            val preloadLimit = minOf(20, originalSongs.size)
+            // Background prefetch for cover art of the whole library, in list order, so scrolling hits cache
+            val preloadLimit = originalSongs.size
             val preloadPaths = ArrayList<String>(preloadLimit)
             for (i in 0 until preloadLimit) {
                 preloadPaths.add(originalSongs[i].path)

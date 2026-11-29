@@ -13,6 +13,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
 
 private val DefaultButtonShape = RoundedCornerShape(12.dp)
 
@@ -116,3 +120,39 @@ fun MobileGlassPlayButton(
         useCyan = useCyan
     )
 }
+
+/**
+ * Catalog-style floating glass (vibrancy + blur + lens, no shadow/border) sampling [LocalBackdrop].
+ * Falls back to the flat [mobileLiquidGlass] surface when no backdrop is provided.
+ */
+@androidx.compose.runtime.Composable
+fun Modifier.floatingLiquidGlass(
+    elementHeight: androidx.compose.ui.unit.Dp,
+    fallbackTint: Color = MobileTheme.text.copy(alpha = 0.08f)
+): Modifier {
+    val backdrop = LocalBackdrop.current
+    val glass = floatingGlass(elementHeight = elementHeight)
+    val surface = MobileTheme.panel.copy(alpha = glass.surfaceAlpha)
+    return if (backdrop != null) {
+        this.glassBackdropSurface(backdrop, glass, surface)
+    } else {
+        this.mobileLiquidGlass(shape = com.kyant.shapes.Capsule(), tintColor = fallbackTint)
+    }
+}
+
+private fun Modifier.glassBackdropSurface(
+    backdrop: com.kyant.backdrop.Backdrop,
+    glass: FloatingGlass,
+    surface: Color
+): Modifier = this.drawBackdrop(
+    backdrop = backdrop,
+    shape = { com.kyant.shapes.Capsule() },
+    effects = {
+        vibrancy()
+        if (glass.blur.value > 0f) blur(glass.blur.toPx())
+        if (glass.lensAmount.value > 0f) lens(glass.lensHeight.toPx(), glass.lensAmount.toPx())
+    },
+    shadow = { null },
+    innerShadow = { null },
+    onDrawSurface = { drawRect(surface) }
+)

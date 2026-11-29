@@ -659,7 +659,8 @@ fun MobileGlassMusicApp(
                 Box(Modifier.fillMaxSize().background(MobileTheme.background)) {
                     com.aashik.music.ui.car.glass.CarEqualizerScreen(
                         viewModel = viewModel,
-                        onClose = { viewModel.closeEqualizer() }
+                        onClose = { viewModel.closeEqualizer() },
+                        glass = true
                     )
                 }
             }

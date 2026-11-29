@@ -165,7 +165,7 @@ fun MobileMusicScreen(
             // ─── TRACKLIST OF ALL LOCAL SONGS ──────────────────────────────────
             itemsIndexed(
                 items = songs,
-                key = { _, song -> song.path }
+                key = { index, song -> "${song.path}_$index" }
             ) { _, song ->
                 MobileSongRow(
                     song = song,

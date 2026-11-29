@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DarkMode
@@ -120,6 +122,7 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
                     .background(MobileTheme.panel)
                     .statusBarsPadding()
                     .padding(12.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
                     CarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onClose, filled = true, glyph = 26.dp)

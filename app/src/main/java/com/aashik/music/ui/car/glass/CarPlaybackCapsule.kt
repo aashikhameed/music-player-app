@@ -83,7 +83,7 @@ internal fun CarPlaybackCapsule(
         modifier = modifier
             .fillMaxWidth()
             .height(CarDims.CapsuleHeight)
-            .carGlass(34.dp, CarCapsuleShape, flatAlpha = 0.94f)
+            .background(MobileTheme.panel.copy(alpha = 0.94f), CarCapsuleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

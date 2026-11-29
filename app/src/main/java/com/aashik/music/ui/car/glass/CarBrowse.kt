@@ -71,6 +71,7 @@ internal fun CarSearchResults(
 ) {
     val onlineSongs by viewModel.onlineSearchSongs.collectAsState()
     val isSearchingOnline by viewModel.isSearchingOnline.collectAsState()
+    val isRadioLoading by viewModel.isRadioLoading.collectAsState()
     val localSongs by viewModel.searchSongs.collectAsState()
     val stations by viewModel.searchStations.collectAsState()
     val favoriteStationIds by viewModel.favoriteStationIds.collectAsState()
@@ -106,7 +107,7 @@ internal fun CarSearchResults(
         }
         if (isSearchingOnline || onlineSongs.isNotEmpty()) {
             item(key = "h_online") {
-                SectionHeader("Online songs", if (isSearchingOnline) null else "${onlineSongs.size}", loading = isSearchingOnline)
+                SectionHeader("Online songs", if (isSearchingOnline) null else "${onlineSongs.size}", loading = isSearchingOnline && !isRadioLoading)
             }
             items(onlineSongs, key = { "o_${it.id}" }) { song ->
                 CarSongRow(

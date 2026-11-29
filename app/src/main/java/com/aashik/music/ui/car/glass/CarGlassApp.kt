@@ -193,8 +193,11 @@ fun CarGlassApp(viewModel: MusicViewModel) {
         }
     }
 
+    // The library is only recorded into a backdrop while a glass sheet samples it; otherwise every
+    // scroll frame would re-render the list into a blur layer for nothing.
     val libraryBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-    CompositionLocalProvider(LocalGlassConfig provides glassConfig, LocalDriveSide provides driveSide, LocalCarBackdrop provides libraryBackdrop) {
+    val glassSheetOpen = isQueueOpen || songForActions != null
+    CompositionLocalProvider(LocalGlassConfig provides glassConfig, LocalDriveSide provides driveSide, LocalCarBackdrop provides if (glassSheetOpen) libraryBackdrop else null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -241,7 +244,7 @@ fun CarGlassApp(viewModel: MusicViewModel) {
                         // Only the list is recorded for the glass surfaces (the capsule sits outside the layer).
                         Box(
                             Modifier.fillMaxSize().background(MobileTheme.background).then(
-                                if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.layerBackdrop(libraryBackdrop) else Modifier
+                                if (glassSheetOpen && android.os.Build.VERSION.SDK_INT >= 31) Modifier.layerBackdrop(libraryBackdrop) else Modifier
                             )
                         ) {
                         CarLibraryPane(

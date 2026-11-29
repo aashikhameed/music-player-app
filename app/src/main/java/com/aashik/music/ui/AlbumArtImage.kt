@@ -110,29 +110,43 @@ fun AlbumArtImage(
         contentAlignment = Alignment.Center
     ) {
         val currentBitmap = bitmap
-        if (currentBitmap != null) {
-            Image(
-                bitmap = currentBitmap.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            // High-Performance Automotive Placeholder (zero canvas/circle overhead for weak GPUs)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(PlaceholderBg),
-                contentAlignment = Alignment.Center
-            ) {
-                val isStream = path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)
-                Icon(
-                    imageVector = if (isStream) Icons.Rounded.Radio else Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-                    modifier = Modifier.size(size * 0.45f)
-                )
+        if (currentBitmap != null && !currentBitmap.isRecycled) {
+            val imageBitmap = try {
+                currentBitmap.asImageBitmap()
+            } catch (_: Throwable) {
+                null
             }
+            if (imageBitmap != null) {
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Placeholder(path = path, size = size)
+            }
+        } else {
+            Placeholder(path = path, size = size)
         }
+    }
+}
+
+@Composable
+private fun Placeholder(path: String, size: Dp) {
+    // High-Performance Automotive Placeholder (zero canvas/circle overhead for weak GPUs)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(PlaceholderBg),
+        contentAlignment = Alignment.Center
+    ) {
+        val isStream = path.startsWith("http://", ignoreCase = true) || path.startsWith("https://", ignoreCase = true)
+        Icon(
+            imageVector = if (isStream) Icons.Rounded.Radio else Icons.Rounded.MusicNote,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+            modifier = Modifier.size(size * 0.45f)
+        )
     }
 }

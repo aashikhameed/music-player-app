@@ -112,7 +112,7 @@ private val DownloadedGreen = Color(0xFF30D158)
 private val VideoScrim = Color(0x8C000000)
 
 /** Side of the compact artwork when a panel is open ("split" state). */
-private val SplitArtSide = 368.dp
+private val SplitArtSide = 260.dp
 /** Gap between the stage artwork and the control column. */
 private val StageGap = 40.dp
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
@@ -173,7 +174,7 @@ fun MobileSearchScreen(
                         }
                     }
                 }
-                items(onlineResults, key = { "online_" + it.id }) { song ->
+                itemsIndexed(onlineResults, key = { i, it -> "online_${it.id}_$i" }) { _, song ->
                     MobileSongRow(
                         song = song,
                         isCurrent = song.path == currentSong?.path,
@@ -186,7 +187,7 @@ fun MobileSearchScreen(
 
             if (localResults.isNotEmpty()) {
                 item { SearchSectionHeader("In Your Library") }
-                items(localResults, key = { "local_" + it.path }) { song ->
+                itemsIndexed(localResults, key = { i, it -> "local_${it.path}_$i" }) { _, song ->
                     MobileSongRow(
                         song = song,
                         subtitle = "${song.artist} • ${song.album}",
