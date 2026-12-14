@@ -1,5 +1,10 @@
 package com.aashik.music.ui.mobile.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.combinedClickable
 import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.ui.mobile.glass.MobileToolbarHeight
 
@@ -157,17 +162,19 @@ fun MobileAlbumScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun AlbumNumberedTrackRow(
     index: Int,
     song: Song,
     onClick: () -> Unit
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(54.dp)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -212,7 +219,7 @@ private fun AlbumNumberedTrackRow(
             modifier = Modifier.padding(horizontal = 8.dp)
         )
 
-        SongMoreButton(song = song, tint = MobileTheme.textSecondary)
+        SongActionsMenu(song, menuOpen, { menuOpen = false })
     }
 }
 

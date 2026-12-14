@@ -1,15 +1,15 @@
 package com.aashik.music.ui.mobile.screens
 
+import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -31,7 +31,7 @@ import com.aashik.music.ui.designsystem.Icon
 import com.aashik.music.ui.designsystem.Text
 import com.aashik.music.ui.mobile.glass.MobileTheme
 
-/** Actions offered by every song's "•••" menu; provided once by the app shell. */
+/** Actions offered by every song's long-press menu; provided once by the app shell. */
 @Immutable
 class SongActions(
     val playNext: (Song) -> Unit,
@@ -44,52 +44,67 @@ class SongActions(
 
 val LocalSongActions = staticCompositionLocalOf<SongActions?> { null }
 
-/** "•••" button that opens Play Next / Add to Queue / Favorite / Go to Album / Go to Artist. */
+/** Long-press menu: Play Next / Add to Queue / Favorite / Go to Album / Go to Artist (/ Delete). */
 @Composable
-fun SongMoreButton(song: Song, tint: Color = MobileTheme.text, modifier: Modifier = Modifier) {
+fun SongActionsMenu(song: Song, expanded: Boolean, onDismiss: () -> Unit, onDelete: ((Song) -> Unit)? = null) {
     val actions = LocalSongActions.current ?: return
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        Box(
-            modifier = Modifier.size(40.dp).clip(CircleShape).clickable { open = true },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More options for ${song.title}", tint = tint, modifier = Modifier.size(20.dp))
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("Play Next") },
+            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
+            onClick = { onDismiss(); actions.playNext(song) }
+        )
+        DropdownMenuItem(
+            text = { Text("Add to Queue") },
+            leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+            onClick = { onDismiss(); actions.addToQueue(song) }
+        )
+        if (!song.isStream()) {
+            val fav = actions.isFavorite(song)
             DropdownMenuItem(
-                text = { Text("Play Next") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
-                onClick = { open = false; actions.playNext(song) }
+                text = { Text(if (fav) "Remove from Favorites" else "Add to Favorites") },
+                leadingIcon = { Icon(if (fav) Icons.Rounded.Star else Icons.Rounded.StarBorder, contentDescription = null) },
+                onClick = { onDismiss(); actions.toggleFavorite(song) }
             )
-            DropdownMenuItem(
-                text = { Text("Add to Queue") },
-                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
-                onClick = { open = false; actions.addToQueue(song) }
-            )
-            if (!song.isStream()) {
-                val fav = actions.isFavorite(song)
-                DropdownMenuItem(
-                    text = { Text(if (fav) "Remove from Favorites" else "Add to Favorites") },
-                    leadingIcon = { Icon(if (fav) Icons.Rounded.Star else Icons.Rounded.StarBorder, contentDescription = null) },
-                    onClick = { open = false; actions.toggleFavorite(song) }
-                )
-            }
-            if (song.album.isNotBlank()) {
-                DropdownMenuItem(
-                    text = { Text("Go to Album") },
-                    leadingIcon = { Icon(Icons.Rounded.Album, contentDescription = null) },
-                    onClick = { open = false; actions.goToAlbum(song) }
-                )
-            }
-            if (song.artist.isNotBlank()) {
-                DropdownMenuItem(
-                    text = { Text("Go to Artist") },
-                    leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
-                    onClick = { open = false; actions.goToArtist(song) }
-                )
-            }
         }
+        if (song.album.isNotBlank()) {
+            DropdownMenuItem(
+                text = { Text("Go to Album") },
+                leadingIcon = { Icon(Icons.Rounded.Album, contentDescription = null) },
+                onClick = { onDismiss(); actions.goToAlbum(song) }
+            )
+        }
+        if (song.artist.isNotBlank()) {
+            DropdownMenuItem(
+                text = { Text("Go to Artist") },
+                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                onClick = { onDismiss(); actions.goToArtist(song) }
+            )
+        }
+        if (onDelete != null) {
+            DropdownMenuItem(
+                text = { Text("Delete from storage") },
+                leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null) },
+                onClick = { onDismiss(); onDelete(song) }
+            )
+        }
+    }
+}
+
+/** Long-press menu for a radio station row (phone and car). */
+@Composable
+fun StationMenu(expanded: Boolean, onDismiss: () -> Unit, isFavorite: Boolean, onFavorite: () -> Unit, onStartRadio: () -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text(if (isFavorite) "Remove from Favorites" else "Add to Favorites") },
+            leadingIcon = { Icon(if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder, contentDescription = null) },
+            onClick = { onDismiss(); onFavorite() }
+        )
+        DropdownMenuItem(
+            text = { Text("Start Radio") },
+            leadingIcon = { Icon(Icons.Rounded.Podcasts, contentDescription = null) },
+            onClick = { onDismiss(); onStartRadio() }
+        )
     }
 }
 

@@ -1,5 +1,7 @@
 package com.aashik.music.ui.components
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -55,13 +57,13 @@ private val ThemeMoonColor = Color(0xFF7986CB)
 private val ClockPlayingGreen = Color(0xFF00E676)
 private val ClockDarkGray = Color(0xFF455A64)
 private val ClockLightGray = Color(0xFFB0BEC5)
-private val FavoriteHeartRed = Color(0xFFFF5252)
 
 /**
  * Community Radio Station Card Component.
  * Optimized for Mali GPU with solid color styling and zero dynamic shape allocations.
  * Full Android TV remote D-Pad focus border & highlight support.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun RadioStationCard(
     station: RadioStation,
@@ -81,8 +83,8 @@ fun RadioStationCard(
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
     }
 
+    var menuOpen by remember { mutableStateOf(false) }
     Surface(
-        onClick = onPlayClick,
         shape = RadioCardShape,
         color = cardBg,
         modifier = modifier
@@ -92,6 +94,8 @@ fun RadioStationCard(
                 if (isFocused) Modifier.border(FocusBorderWidth, MaterialTheme.colorScheme.primary, RadioCardShape)
                 else Modifier
             )
+            .clip(RadioCardShape)
+            .combinedClickable(onClick = onPlayClick, onLongClick = { menuOpen = true })
     ) {
         Row(
             modifier = Modifier
@@ -178,17 +182,9 @@ fun RadioStationCard(
                 )
             }
 
-            IconButton(
-                onClick = onFavoriteClick,
-                modifier = Modifier.size(44.dp)
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (isFavorite) FavoriteHeartRed else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            com.aashik.music.ui.mobile.screens.StationMenu(
+                menuOpen, { menuOpen = false }, isFavorite, onFavoriteClick, onStartRadioClick
+            )
         }
     }
 }

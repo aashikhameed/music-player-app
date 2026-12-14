@@ -264,7 +264,8 @@ fun MobileSettingsScreen(
                             value = glassSurfaceAlpha,
                             onValueChange = { viewModel.updateGlassSurfaceAlpha(it) },
                             valueRange = 0.05f..0.95f,
-                            backdrop = backdrop
+                            backdrop = backdrop,
+                            keyStep = 0.05f
                         )
                     }
 

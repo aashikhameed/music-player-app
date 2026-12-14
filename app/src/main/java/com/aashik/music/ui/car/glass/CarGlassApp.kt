@@ -61,8 +61,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
 
-/** Size of the current song's Now Playing artwork: one 640 px RGB_565 decode (~0.8 MB), shown ~1:1 on the 1280×720 stage. */
-private const val CarHeroArtPx = 640
+/** Size of the current song's Now Playing artwork: one 520 px RGB_565 decode (~540 KB). The HUD's round artwork is at most about 530 dp. */
+private const val CarHeroArtPx = 520
 
 /**
  * Car / landscape root (1280×720 @ 160 dpi) in the liquid glass design:
@@ -256,7 +256,6 @@ fun CarGlassApp(viewModel: MusicViewModel) {
                             isSearchOpen = isSearchOpen,
                             onOpenSearch = { isSearchOpen = true },
                             onCloseSearch = closeSearch,
-                            favoritePaths = favoritePaths,
                             currentSongId = currentSong?.id,
                             bottomInset = if (currentSong != null && !hideBottomBar) CarDims.CapsuleHeight + CarDims.CapsuleBottomGap * 2 else 16.dp,
                             onSongActions = { songForActions = it },

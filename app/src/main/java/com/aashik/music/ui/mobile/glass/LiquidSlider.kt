@@ -21,6 +21,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -69,7 +76,12 @@ fun LiquidSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     trackColorOverride: Color? = null,
     /** Fluid scrubber: no thumb at rest; it fades in and the track swells while seeking. */
-    thumbOnlyWhileSeeking: Boolean = false
+    thumbOnlyWhileSeeking: Boolean = false,
+    /**
+     * D-pad / TV remote: fraction of the range one Left/Right press moves. Null keeps the slider
+     * touch-only (not focusable). While focused the thumb shows its pressed lens as the focus cue.
+     */
+    keyStep: Float? = null
 ) {
     val activeBackdrop = backdrop ?: LocalBackdrop.current ?: rememberLayerBackdrop()
     // Follow the app theme (Light / Dark / Album Art), not the system setting.
@@ -113,6 +125,32 @@ fun LiquidSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(thumbHeight.coerceAtLeast(44.dp))
+            .then(
+                if (keyStep == null) Modifier else Modifier
+                    .onFocusChanged {
+                        if (it.isFocused) dampedDragAnimation.press()
+                        else if (dampedDragAnimation.isDragging) dampedDragAnimation.release()
+                    }
+                    .onKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                        val dir = when (e.key) {
+                            Key.DirectionRight -> 1f
+                            Key.DirectionLeft -> -1f
+                            else -> return@onKeyEvent false
+                        }
+                        val span = valueRange.endInclusive - valueRange.start
+                        val current = dampedDragAnimation.targetValue
+                        // RTL mirrors the track, so visual Right moves toward the start
+                        val next = (current + (if (isLtr) dir else -dir) * keyStep * span).coerceIn(valueRange)
+                        // At either end let the key fall through so focus can leave sideways
+                        if (next == current) return@onKeyEvent false
+                        dampedDragAnimation.updateValue(next)
+                        currentOnValueChange(next)
+                        currentOnValueChangeFinished?.invoke()
+                        true
+                    }
+                    .focusable()
+            )
             .pointerInput(isLtr, valueRange) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -291,7 +329,8 @@ fun LiquidSlider(
     thumbWidth: Dp = 36.dp,
     thumbHeight: Dp = 22.dp,
     backdrop: Backdrop? = null,
-    onValueChangeFinished: (() -> Unit)? = null
+    onValueChangeFinished: (() -> Unit)? = null,
+    keyStep: Float? = null
 ) {
     val activeBackdrop = backdrop ?: LocalBackdrop.current ?: rememberLayerBackdrop()
     LiquidSlider(
@@ -305,6 +344,7 @@ fun LiquidSlider(
         trackHeight = trackHeight,
         thumbWidth = thumbWidth,
         thumbHeight = thumbHeight,
-        onValueChangeFinished = onValueChangeFinished
+        onValueChangeFinished = onValueChangeFinished,
+        keyStep = keyStep
     )
 }

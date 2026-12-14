@@ -45,6 +45,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -115,7 +117,8 @@ private fun CarEqualizerContent(viewModel: MusicViewModel, onClose: () -> Unit) 
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-    Column(Modifier.fillMaxSize().background(MobileTheme.background).statusBarsPadding().padding(horizontal = 24.dp)) {
+    val backFocus = remember { FocusRequester() }
+    Column(Modifier.fillMaxSize().dpadFocusScope(backFocus).background(MobileTheme.background).statusBarsPadding().padding(horizontal = 24.dp)) {
         val driveSide by viewModel.driveSide.collectAsState()
         // Back + title on the driver's side: the header row is laid out RTL for a right-hand drive
         // (children reversed), with the arrow kept pointing left.
@@ -125,9 +128,9 @@ private fun CarEqualizerContent(viewModel: MusicViewModel, onClose: () -> Unit) 
         Row(Modifier.fillMaxWidth().height(88.dp), verticalAlignment = Alignment.CenterVertically) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 if (glassBackdrop != null) {
-                    GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", backdrop = glassBackdrop, onClick = onClose)
+                    GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", backdrop = glassBackdrop, onClick = onClose, modifier = Modifier.focusRequester(backFocus))
                 } else {
-                    CarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onClose, filled = true, glyph = 26.dp)
+                    CarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onClose, modifier = Modifier.focusRequester(backFocus), filled = true, glyph = 26.dp)
                 }
             }
             Spacer(Modifier.width(16.dp))

@@ -21,6 +21,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -152,6 +162,7 @@ internal fun CarIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = CarDims.Target,
+    width: Dp = size, // wider than [size] draws a pill
     glyph: Dp = 26.dp,
     tint: Color = MobileTheme.text,
     filled: Boolean = false,
@@ -185,7 +196,7 @@ internal fun CarIconButton(
     }
     Box(
         modifier = modifier
-            .size(size)
+            .size(width, size)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.4f }
             .background(fill, CarCircle)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
@@ -225,4 +236,28 @@ internal fun carFormatTime(ms: Long): String {
     val m = (totalSeconds % 3600) / 60
     val s = totalSeconds % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+private val DirectionalMoves = setOf(
+    FocusDirection.Left, FocusDirection.Right, FocusDirection.Up, FocusDirection.Down,
+    FocusDirection.Next, FocusDirection.Previous
+)
+
+/**
+ * D-pad / TV remote focus scope for a full-screen overlay (Settings, Equalizer). The library stays
+ * composed underneath, so arrow keys must not wander into it: directional moves cannot leave this
+ * group. Programmatic focus (e.g. an overlay opened on top) still can. Clickables cannot take focus
+ * in touch mode, so focus goes to [initial] once the remote is used (immediately on a TV).
+ */
+@Composable
+internal fun Modifier.dpadFocusScope(initial: FocusRequester): Modifier {
+    val inputMode = LocalInputModeManager.current.inputMode
+    var hasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(inputMode) {
+        if (inputMode == InputMode.Keyboard && !hasFocus) runCatching { initial.requestFocus() }
+    }
+    return this
+        .onFocusChanged { hasFocus = it.hasFocus }
+        .focusProperties { onExit = { if (requestedFocusDirection in DirectionalMoves) cancelFocusChange() } }
+        .focusGroup()
 }

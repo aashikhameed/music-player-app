@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.aashik.music.model.DriveSide
@@ -19,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,7 +48,10 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,18 +109,26 @@ private enum class CarSettingsSection(val label: String, val icon: ImageVector) 
 internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(CarSettingsSection.APPEARANCE) }
     val backdrop = rememberLayerBackdrop()
+    // D-pad / TV remote: start on the open section in the section list, so Up/Down picks a
+    // section and Right (Left when mirrored) moves into its controls.
+    val sectionFocus = remember { FocusRequester() }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().dpadFocusScope(sectionFocus)) {
         Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(MobileTheme.background))
         val driveSide by viewModel.driveSide.collectAsState()
+        // Narrow headunits (1280×720 at density 280 ≈ 731 dp): icon rail, smaller type and touch targets.
+        // Read from the configuration, not layout constraints: a density change keeps the same pixel
+        // constraints and the activity handles it in place, so constraints alone would not re-run.
+        val compact = LocalConfiguration.current.screenWidthDp.dp < SettingsCompactWidth
         CompositionLocalProvider(
-            LocalLayoutDirection provides if (driveSide == DriveSide.RIGHT) LayoutDirection.Rtl else LayoutDirection.Ltr
+            LocalLayoutDirection provides if (driveSide == DriveSide.RIGHT) LayoutDirection.Rtl else LayoutDirection.Ltr,
+            LocalSettingsCompact provides compact
         ) {
         Row(Modifier.fillMaxSize()) {
             val detailSlot = Modifier.weight(1f).fillMaxHeight()
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             // ── Master: section list on the driver's side (solid panel, like the library sidebar) ──
-            Column(
+            if (compact) SettingsRail(section, sectionFocus, onSelect = { section = it }, onClose = onClose) else Column(
                 Modifier
                     .width(300.dp)
                     .fillMaxHeight()
@@ -148,6 +161,7 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
                         Modifier
                             .fillMaxWidth()
                             .height(CarDims.SidebarRowHeight)
+                            .then(if (selected) Modifier.focusRequester(sectionFocus) else Modifier)
                             .clip(CarSidebarItemShape)
                             .background(fill)
                             .clickable(interactionSource = interaction, indication = null) { section = s }
@@ -172,15 +186,19 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
                 ) { s ->
                     LazyColumn(
                         Modifier.fillMaxSize().statusBarsPadding(),
-                        contentPadding = PaddingValues(start = 32.dp, end = 48.dp, top = 20.dp, bottom = 32.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        contentPadding = if (compact) PaddingValues(start = 20.dp, end = 24.dp, top = 12.dp, bottom = 24.dp)
+                        else PaddingValues(start = 32.dp, end = 48.dp, top = 20.dp, bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)
                     ) {
                         item {
-                            Text(s.label, color = MobileTheme.text, fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
-                                modifier = Modifier.padding(bottom = 4.dp))
+                            Text(s.label, color = MobileTheme.text, fontSize = if (compact) 26.sp else 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp,
+                                modifier = Modifier.padding(bottom = if (compact) 0.dp else 4.dp))
                         }
                         when (s) {
-                            CarSettingsSection.APPEARANCE -> item { AppearanceCard(viewModel) }
+                            CarSettingsSection.APPEARANCE -> {
+                                item { AppearanceCard(viewModel) }
+                                item { AlbumArtCard(viewModel) }
+                            }
                             CarSettingsSection.PLAYBACK -> item { CarScaledText { MobilePlaybackSettingsCard(viewModel, backdrop) } }
                             CarSettingsSection.DRIVING -> item { CarScaledText { MobileSpeedVolumeSettingsCard(viewModel, backdrop) } }
                             CarSettingsSection.HEADUNIT -> {
@@ -206,34 +224,97 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
     }
 }
 
-/** The reused mobile cards use 11–14 sp text; enlarge it 1.2× for the headunit's viewing distance. */
+/**
+ * The reused mobile cards use 11–14 sp text; enlarge it 1.2× for the headunit's viewing distance.
+ * Not on a compact (high-density) screen, where that text is already large enough.
+ */
 @Composable
 private fun CarScaledText(content: @Composable () -> Unit) {
+    if (LocalSettingsCompact.current) return content()
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * 1.2f), content = content)
+}
+
+private val SettingsCompactWidth = 900.dp
+private val SettingsRailWidth = 72.dp
+/** True on narrow headunits: the section list is an icon rail and type / touch targets step down. */
+private val LocalSettingsCompact = staticCompositionLocalOf { false }
+
+/** Compact section list: back plus one icon per section; the open section's name is the detail title. */
+@Composable
+private fun SettingsRail(section: CarSettingsSection, sectionFocus: FocusRequester, onSelect: (CarSettingsSection) -> Unit, onClose: () -> Unit) {
+    BoxWithConstraints(
+        Modifier
+            .width(SettingsRailWidth)
+            .fillMaxHeight()
+            .background(MobileTheme.panel)
+            .statusBarsPadding()
+    ) {
+        // Back + seven sections share the height: rows shrink to 40 dp before the rail has to scroll
+        val row = ((maxHeight - 32.dp) / 8).coerceIn(40.dp, 48.dp)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onClose, filled = true, size = row, glyph = 20.dp)
+            Spacer(Modifier.height(8.dp))
+            CarSettingsSection.entries.forEach { s ->
+                val selected = s == section
+                val interaction = remember { MutableInteractionSource() }
+                val isFocused by interaction.collectIsFocusedAsState()
+                val fill by animateColorAsState(
+                    when {
+                        selected -> carSelectedFill
+                        isFocused -> MobileTheme.accent.copy(alpha = 0.25f)
+                        else -> Color.Transparent
+                    },
+                    tween(200), label = "railFill"
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(row)
+                        .then(if (selected) Modifier.focusRequester(sectionFocus) else Modifier)
+                        .clip(CarSidebarItemShape)
+                        .background(fill)
+                        .clickable(interactionSource = interaction, indication = null) { onSelect(s) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    CarGlyph(s.icon, s.label, if (selected || isFocused) MobileTheme.accent else MobileTheme.text, 22.dp)
+                }
+            }
+        }
+    }
 }
 
 // ─── Car-specific cards (flat panel, same look as the reused mobile cards) ────
 
 @Composable
 private fun CarCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val compact = LocalSettingsCompact.current
     Column(
         Modifier
             .fillMaxWidth()
             .background(MobileTheme.panel, CarCardShape)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (compact) 16.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)
     ) {
-        Text(title, color = MobileTheme.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+        Text(title, color = MobileTheme.textSecondary, fontSize = if (compact) 11.sp else 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
         content()
     }
 }
 
 @Composable
 private fun Label(title: String, subtitle: String?, modifier: Modifier = Modifier) {
+    val compact = LocalSettingsCompact.current
     Column(modifier) {
-        Text(title, color = MobileTheme.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-        if (subtitle != null) Text(subtitle, color = MobileTheme.textSecondary, fontSize = 13.sp, lineHeight = 17.sp)
+        Text(title, color = MobileTheme.text, fontSize = if (compact) 14.sp else 16.sp, fontWeight = FontWeight.Medium)
+        if (subtitle != null) {
+            Text(subtitle, color = MobileTheme.textSecondary, fontSize = if (compact) 12.sp else 13.sp, lineHeight = if (compact) 16.sp else 17.sp)
+        }
     }
 }
 
@@ -251,21 +332,22 @@ private fun ChoiceChip(label: String, selected: Boolean, modifier: Modifier = Mo
         tween(200), label = "chipFill"
     )
     val tint = if (isHighlighted) MobileTheme.accent else MobileTheme.text
+    val compact = LocalSettingsCompact.current
     Row(
         modifier
-            .height(48.dp)
+            .height(if (compact) 40.dp else 48.dp)
             .clip(CarPillShape)
             .background(fill)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = if (compact) 10.dp else 18.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            CarGlyph(icon, null, tint, 20.dp)
-            Spacer(Modifier.width(8.dp))
+            CarGlyph(icon, null, tint, if (compact) 18.dp else 20.dp)
+            Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
         }
-        Text(label, color = tint, fontSize = 15.sp, fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+        Text(label, color = tint, fontSize = if (compact) 13.sp else 15.sp, fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -295,7 +377,7 @@ private fun DriveSideCard(viewModel: MusicViewModel) {
             "Where does the driver sit?",
             "Navigation and controls move to the driver's side so they stay in easy reach. Artwork and lists go to the passenger side."
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (LocalSettingsCompact.current) 10.dp else 16.dp)) {
             DriveSide.entries.forEach { option ->
                 DriveSideOption(option, selected = side == option, modifier = Modifier.weight(1f)) { viewModel.setDriveSide(option) }
             }
@@ -319,16 +401,17 @@ private fun DriveSideOption(option: DriveSide, selected: Boolean, modifier: Modi
     val accent = MobileTheme.accent
     val screen = MobileTheme.background
     val ink = MobileTheme.text
+    val compact = LocalSettingsCompact.current
     Column(
         modifier
             .clip(CarCardShape)
             .background(fill)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(if (compact) 10.dp else 14.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
     ) {
         // Miniature of the Now Playing stage for this driving side
-        Canvas(Modifier.fillMaxWidth().height(116.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(if (compact) 96.dp else 116.dp)) {
             val pad = 10.dp.toPx()
             val corner = CornerRadius(12.dp.toPx())
             drawRoundRect(screen, size = size, cornerRadius = corner)
@@ -355,10 +438,25 @@ private fun DriveSideOption(option: DriveSide, selected: Boolean, modifier: Modi
             Text(
                 option.label,
                 color = if (isHighlighted) MobileTheme.accent else MobileTheme.text,
-                fontSize = 18.sp,
+                fontSize = if (compact) 15.sp else 18.sp,
                 fontWeight = FontWeight.SemiBold
             )
-            Text(option.summary, color = MobileTheme.textSecondary, fontSize = 13.sp, lineHeight = 17.sp)
+            Text(option.summary, color = MobileTheme.textSecondary, fontSize = if (compact) 12.sp else 13.sp, lineHeight = if (compact) 16.sp else 17.sp)
+        }
+    }
+}
+
+@Composable
+private fun AlbumArtCard(viewModel: MusicViewModel) {
+    val showArt by viewModel.showAlbumArt.collectAsState()
+    CarCard("SONG LIST") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(
+                "Album art",
+                if (showArt) "Shown in song lists" else "Hidden — lists scroll lighter",
+                Modifier.weight(1f)
+            )
+            CarSwitch(checked = showArt, onCheckedChange = { viewModel.setShowAlbumArt(it) })
         }
     }
 }
@@ -391,7 +489,7 @@ private fun AppearanceCard(viewModel: MusicViewModel) {
             }
         }
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(if (LocalSettingsCompact.current) 12.dp else 16.dp))
     // Glass Style presets: on the headunit they style the Now Playing seek slider (the only lens element).
     data class GlassPreset(val name: String, val blur: Float, val height: Float, val amount: Float, val chromatic: Boolean, val alpha: Float)
     val presets = remember {
@@ -409,7 +507,7 @@ private fun AppearanceCard(viewModel: MusicViewModel) {
     CarCard("LIQUID GLASS") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label("Glass style", (active?.let { "${it.name} glass" } ?: "Custom glass") + " • used by the seek slider", Modifier.weight(1f))
-            CarTextPillButton("Reset", accent = false) { viewModel.resetGlassSettings() }
+            CarTextPillButton("Reset", accent = false, compact = LocalSettingsCompact.current) { viewModel.resetGlassSettings() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             presets.forEach { p ->
@@ -427,7 +525,7 @@ private fun LibraryCard(viewModel: MusicViewModel) {
     CarCard("MUSIC LIBRARY") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label("Rescan device", "${songs.size} tracks in the current view", Modifier.weight(1f))
-            CarTextPillButton("Rescan") { viewModel.loadSongs() }
+            CarTextPillButton("Rescan", compact = LocalSettingsCompact.current) { viewModel.loadSongs() }
         }
     }
 }
@@ -442,7 +540,7 @@ private fun AudioCard(viewModel: MusicViewModel) {
                 (if (eqEnabled) "On" else "Off") + " • 10-band EQ, door-speaker HPF, cabin soundstage, bass normaliser",
                 Modifier.weight(1f)
             )
-            CarTextPillButton("Open") { viewModel.openEqualizer() }
+            CarTextPillButton("Open", compact = LocalSettingsCompact.current) { viewModel.openEqualizer() }
         }
     }
 }

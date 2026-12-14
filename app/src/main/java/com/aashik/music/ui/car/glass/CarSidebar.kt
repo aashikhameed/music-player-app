@@ -8,6 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.rounded.Menu
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aashik.music.ui.designsystem.Text
@@ -54,7 +56,6 @@ import com.aashik.music.viewmodel.LibraryTab
 import com.aashik.music.viewmodel.MusicViewModel
 import kotlinx.coroutines.delay
 
-private val PlayingDotGreen = Color(0xFF30D158)
 
 /**
  * Solid sidebar (tablet reference, AGENTS.md §7: no glass on navigation).
@@ -71,20 +72,26 @@ internal fun CarSidebar(
 ) {
     val favoritePaths by viewModel.favoritePaths.collectAsState()
     val radioStations by viewModel.radioStations.collectAsState()
-    val isPlaying by viewModel.isPlaying.collectAsState()
     // MORE is a portrait-only legacy tab; on the headunit it shows the full song list.
     val activeTab = if (selectedTab == LibraryTab.MORE) LibraryTab.ALL_SONGS else selectedTab
 
     val collapsed by viewModel.sidebarCollapsed.collectAsState()
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxHeight()
             .background(MobileTheme.panel)
             .statusBarsPadding()
             .navigationBarsPadding()
+    ) {
+    // Short viewports (high density, tall system bars) shrink the six 56 dp rows (toggle + 5 items)
+    // down to 44 dp, so Settings keeps clear space below it instead of running into the bottom edge.
+    val row = ((maxHeight - SidebarChrome) / 6).coerceIn(SidebarRowMin, CarDims.SidebarRowHeight)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = SidebarBottomGap)
     ) {
         // Header: clock at the top, then collapse / expand toggle below it
         Column(
@@ -94,7 +101,6 @@ internal fun CarSidebar(
             horizontalAlignment = if (collapsed) Alignment.CenterHorizontally else Alignment.Start
         ) {
             CarClock(
-                isPlaying = isPlaying,
                 fontSize = if (collapsed) 15f else 22f,
                 showAmPm = !collapsed,
                 modifier = Modifier.padding(vertical = 4.dp)
@@ -103,30 +109,38 @@ internal fun CarSidebar(
                 if (collapsed) Icons.Rounded.Menu else Icons.Rounded.MenuOpen,
                 if (collapsed) "Expand sidebar" else "Collapse sidebar",
                 onClick = { viewModel.toggleSidebarCollapsed() },
+                size = row,
                 glyph = 24.dp,
                 tint = MobileTheme.textSecondary
             )
         }
         Spacer(Modifier.height(8.dp))
 
-        SidebarItem(Icons.Rounded.MusicNote, "Songs", collapsed, selected = activeTab == LibraryTab.ALL_SONGS) { onSelectTab(LibraryTab.ALL_SONGS) }
-        SidebarItem(Icons.Rounded.Favorite, "Favorites", collapsed, count = favoritePaths.size, selected = activeTab == LibraryTab.FAVORITES) { onSelectTab(LibraryTab.FAVORITES) }
-        SidebarItem(Icons.Rounded.Radio, "Radio & Genres", collapsed, count = radioStations.size, selected = activeTab == LibraryTab.RADIO) { onSelectTab(LibraryTab.RADIO) }
+        SidebarItem(Icons.Rounded.MusicNote, "Songs", collapsed, row, selected = activeTab == LibraryTab.ALL_SONGS) { onSelectTab(LibraryTab.ALL_SONGS) }
+        SidebarItem(Icons.Rounded.Favorite, "Favorites", collapsed, row, count = favoritePaths.size, selected = activeTab == LibraryTab.FAVORITES) { onSelectTab(LibraryTab.FAVORITES) }
+        SidebarItem(Icons.Rounded.Radio, "Radio & Genres", collapsed, row, count = radioStations.size, selected = activeTab == LibraryTab.RADIO) { onSelectTab(LibraryTab.RADIO) }
 
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).height(0.5.dp).background(carHairline))
         Spacer(Modifier.height(4.dp))
 
-        SidebarItem(Icons.Rounded.DirectionsCar, "Drive HUD", collapsed, selected = false) { viewModel.openDriveMode() }
-        SidebarItem(Icons.Rounded.Settings, "Settings", collapsed, selected = false) { viewModel.openSettings() }
+        SidebarItem(Icons.Rounded.DirectionsCar, "Drive HUD", collapsed, row, selected = false) { viewModel.openDriveMode() }
+        SidebarItem(Icons.Rounded.Settings, "Settings", collapsed, row, selected = false) { viewModel.openSettings() }
+    }
     }
 }
+
+private val SidebarRowMin = 44.dp
+private val SidebarBottomGap = 20.dp
+// Everything in the sidebar that is not a row: paddings, clock line, spacers, divider
+private val SidebarChrome = 120.dp
 
 @Composable
 private fun SidebarItem(
     icon: ImageVector,
     label: String,
     collapsed: Boolean,
+    height: Dp,
     selected: Boolean,
     count: Int? = null,
     onClick: () -> Unit
@@ -146,7 +160,7 @@ private fun SidebarItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(CarDims.SidebarRowHeight)
+            .height(height)
             .clip(CarSidebarItemShape) // also bounds the press ripple
             .background(fill)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -171,10 +185,9 @@ private fun SidebarItem(
     }
 }
 
-/** Leaf 12-hour clock, refreshed every 15 s; the dot turns green while music plays. */
+/** Leaf 12-hour clock, refreshed every 15 s. */
 @Composable
 internal fun CarClock(
-    isPlaying: Boolean,
     modifier: Modifier = Modifier,
     fontSize: Float = 22f,
     showAmPm: Boolean = true
@@ -200,7 +213,5 @@ internal fun CarClock(
             color = MobileTheme.text,
             maxLines = 1
         )
-        Spacer(Modifier.width(6.dp))
-        Box(Modifier.size(6.dp).background(if (isPlaying) PlayingDotGreen else MobileTheme.textTertiary, CarCircle))
     }
 }

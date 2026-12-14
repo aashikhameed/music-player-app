@@ -1,5 +1,9 @@
 package com.aashik.music.ui.mobile.screens
 
+import androidx.compose.runtime.LaunchedEffect
+import com.aashik.music.ui.SongPageSize
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.aashik.music.ui.mobile.glass.MobileTheme
 
 import androidx.compose.foundation.layout.*
@@ -56,6 +60,8 @@ fun MobileMusicScreen(
     modifier: Modifier = Modifier
 ) {
     var songToDelete by remember { mutableStateOf<Song?>(null) }
+    var limit by rememberSaveable { mutableIntStateOf(SongPageSize) }
+    val shownSongs = remember(songs, limit) { songs.take(limit) }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -164,16 +170,22 @@ fun MobileMusicScreen(
 
             // ─── TRACKLIST OF ALL LOCAL SONGS ──────────────────────────────────
             itemsIndexed(
-                items = songs,
+                items = shownSongs,
                 key = { index, song -> "${song.path}_$index" }
             ) { _, song ->
                 MobileSongRow(
                     song = song,
                     isCurrent = song.path == currentSong?.path,
                     onClick = { onSongClick(song) },
-                    showMoreButton = true,
-                    onLongClick = { songToDelete = song }
+                    onDelete = { songToDelete = it }
                 )
+            }
+            if (songs.size > shownSongs.size) {
+                item(key = "loadMore") {
+                    // Composed only once scrolled near: that is the cue to list the next page
+                    LaunchedEffect(shownSongs.size) { limit += SongPageSize }
+                    Spacer(Modifier.height(60.dp))
+                }
             }
         } else {
             // ─── EMPTY STATE WHEN NO SONGS FOUND ───────────────────────────────

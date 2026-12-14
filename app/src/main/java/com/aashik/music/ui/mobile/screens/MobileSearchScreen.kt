@@ -62,6 +62,8 @@ fun MobileSearchScreen(
         val categoryStations = remember(radioStations, category.id) {
             radioStations.filter { it.categoryId == category.id }
         }
+        var menuSong by remember { mutableStateOf<Song?>(null) }
+        menuSong?.let { SongActionsMenu(it, expanded = true, onDismiss = { menuSong = null }) }
         GenreDetailScreen(
             viewModel = viewModel,
             category = category,
@@ -69,7 +71,7 @@ fun MobileSearchScreen(
             categoryStations = categoryStations,
             isLoading = isLoadingCategorySongs,
             onBack = { viewModel.closeRadioCategory() },
-            onSongLongPress = { },
+            onSongLongPress = { menuSong = it },
             favoriteStationIds = favoriteStationIds,
             modifier = modifier.fillMaxSize()
         )
@@ -205,7 +207,15 @@ fun MobileSearchScreen(
                         song = stationSong,
                         subtitle = "${station.genre} • ${station.country}",
                         isCurrent = currentSong?.path == station.streamUrl,
-                        onClick = { rememberQuery(); viewModel.playRadioStation(station) }
+                        onClick = { rememberQuery(); viewModel.playRadioStation(station) },
+                        menu = { expanded, onDismiss ->
+                            val favoriteIds by viewModel.favoriteStationIds.collectAsState()
+                            StationMenu(
+                                expanded, onDismiss, favoriteIds.contains(station.id),
+                                onFavorite = { viewModel.toggleRadioFavorite(station.id) },
+                                onStartRadio = { viewModel.startRadioForSong(stationSong) }
+                            )
+                        }
                     )
                 }
             }

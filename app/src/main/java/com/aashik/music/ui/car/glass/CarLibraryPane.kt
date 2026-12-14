@@ -1,5 +1,9 @@
 package com.aashik.music.ui.car.glass
 
+import com.aashik.music.ui.SongPageSize
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -37,10 +41,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -80,8 +82,6 @@ import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.viewmodel.LibraryTab
 import com.aashik.music.viewmodel.MusicViewModel
 
-private val FavoriteRed = Color(0xFFFF375F)
-
 /**
  * Content pane: large title row (with inline search / drill-down back), then the songs,
  * favourites, folders, radio or search results for the current sidebar destination.
@@ -96,7 +96,6 @@ internal fun CarLibraryPane(
     isSearchOpen: Boolean,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
-    favoritePaths: Set<String>,
     currentSongId: String?,
     bottomInset: Dp,
     onSongActions: (Song) -> Unit,
@@ -110,11 +109,20 @@ internal fun CarLibraryPane(
 
     // ── Scroll to the playing song on first load, and whenever the capsule asks for it ──
     var hasScrolledToInitialSong by rememberSaveable { mutableStateOf(false) }
+    var limit by rememberSaveable(selectedTab, selectedFolder) { mutableIntStateOf(SongPageSize) }
+    // Grows the page first when the target row isn't listed yet
+    suspend fun scrollToSong(index: Int) {
+        if (index >= limit) {
+            limit = index + SongPageSize
+            withFrameNanos { }
+        }
+        gridState.scrollToItem(index)
+    }
     LaunchedEffect(isLoading, songs, currentSongId) {
         if (!isLoading && songs.isNotEmpty() && currentSongId != null && !hasScrolledToInitialSong) {
             val index = songs.indexOfFirst { it.id == currentSongId }
             if (index >= 0) {
-                gridState.scrollToItem(index)
+                scrollToSong(index)
                 hasScrolledToInitialSong = true
             }
         }
@@ -122,7 +130,7 @@ internal fun CarLibraryPane(
     val scrollToIndex by viewModel.scrollToIndex.collectAsState()
     LaunchedEffect(scrollToIndex) {
         scrollToIndex?.let { index ->
-            if (index in songs.indices) gridState.scrollToItem(index)
+            if (index in songs.indices) scrollToSong(index)
             viewModel.clearScrollToIndex()
         }
     }
@@ -195,7 +203,6 @@ internal fun CarLibraryPane(
                 key == "search" -> CarSearchResults(
                     viewModel = viewModel,
                     currentSongId = currentSongId,
-                    favoritePaths = favoritePaths,
                     bottomInset = bottomInset,
                     onSongActions = onSongActions,
                     modifier = Modifier.fillMaxSize()
@@ -223,10 +230,11 @@ internal fun CarLibraryPane(
                 else -> SongGrid(
                     viewModel = viewModel,
                     songs = songs,
+                    limit = limit,
+                    onLoadMore = { limit += SongPageSize },
                     columns = gridColumns,
                     gridState = gridState,
                     currentSongId = currentSongId,
-                    favoritePaths = favoritePaths,
                     isFavoritesTab = activeTab == LibraryTab.FAVORITES,
                     bottomInset = bottomInset,
                     onSongActions = onSongActions,
@@ -328,22 +336,32 @@ private fun SearchField(query: String, onQueryChange: (String) -> Unit, onClose:
 
 /** Capsule text button with optional leading glyph (e.g. "Surprise Me"). */
 @Composable
-internal fun CarTextPillButton(label: String, icon: ImageVector? = null, accent: Boolean = true, onClick: () -> Unit) {
-    val tint = if (accent) MobileTheme.accent else MobileTheme.text
+internal fun CarTextPillButton(label: String, icon: ImageVector? = null, accent: Boolean = true, compact: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val isFocused by interaction.collectIsFocusedAsState()
+    val tint = if (accent || isFocused) MobileTheme.accent else MobileTheme.text
+    val fill by animateColorAsState(
+        when {
+            isFocused -> MobileTheme.accent.copy(alpha = 0.28f)
+            accent -> carSelectedFill
+            else -> carIdleFill
+        },
+        tween(200), label = "pillFill"
+    )
     Row(
         modifier = Modifier
-            .height(48.dp)
+            .height(if (compact) 40.dp else 48.dp)
             .clip(CarPillShape)
-            .background(if (accent) carSelectedFill else carIdleFill)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .background(fill)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = if (compact) 14.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            CarGlyph(icon, null, tint, 20.dp)
+            CarGlyph(icon, null, tint, if (compact) 18.dp else 20.dp)
             Spacer(Modifier.width(8.dp))
         }
-        Text(label, color = tint, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(label, color = tint, fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -353,15 +371,17 @@ internal fun CarTextPillButton(label: String, icon: ImageVector? = null, accent:
 private fun SongGrid(
     viewModel: MusicViewModel,
     songs: List<Song>,
+    limit: Int,
+    onLoadMore: () -> Unit,
     columns: Int,
     gridState: LazyGridState,
     currentSongId: String?,
-    favoritePaths: Set<String>,
     isFavoritesTab: Boolean,
     bottomInset: Dp,
     onSongActions: (Song) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val showAlbumArt by viewModel.showAlbumArt.collectAsState()
     if (songs.isEmpty()) {
         if (isFavoritesTab) {
             CarEmptyState(
@@ -375,6 +395,8 @@ private fun SongGrid(
         }
         return
     }
+    // Only one page is listed; playback still queues the whole list
+    val shown = remember(songs, limit) { songs.take(limit) }
     Row(modifier) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns.coerceIn(1, 3)),
@@ -383,25 +405,30 @@ private fun SongGrid(
             contentPadding = PaddingValues(start = CarDims.ContentGutter - 8.dp, end = 4.dp, bottom = bottomInset),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(items = songs, key = { it.id }, contentType = { "carSong" }) { song ->
+            items(items = shown, key = { it.id }, contentType = { "carSong" }) { song ->
                 val isCurrent = song.id == currentSongId
                 CarSongRow(
                     song = song,
                     isCurrent = isCurrent,
-                    isFavorite = favoritePaths.contains(song.path),
                     compact = columns >= 3,
+                    showArt = showAlbumArt,
                     playingIndicator = if (isCurrent) { { CurrentSongEq(viewModel) } } else null,
                     onClick = { viewModel.play(song, playlist = songs) },
-                    onLongPress = { onSongActions(song) },
-                    onFavorite = { viewModel.toggleFavorite(song.path) },
-                    onMore = { onSongActions(song) }
+                    onLongPress = { onSongActions(song) }
                 )
+            }
+            if (songs.size > shown.size) {
+                item(key = "loadMore", span = { GridItemSpan(maxLineSpan) }) {
+                    // Composed only once scrolled near: that is the cue to list the next page
+                    LaunchedEffect(shown.size) { onLoadMore() }
+                    Spacer(Modifier.height(CarDims.RowHeight))
+                }
             }
         }
         if (songs.size > 5) {
             ModernVerticalScrollbar(
                 gridState = gridState,
-                totalItemCount = songs.size,
+                totalItemCount = shown.size,
                 trackColor = MobileTheme.text.copy(alpha = 0.06f),
                 thumbColor = MobileTheme.textTertiary,
                 modifier = Modifier.fillMaxHeight().padding(top = 4.dp, bottom = bottomInset, end = 4.dp)
@@ -419,22 +446,20 @@ private fun CurrentSongEq(viewModel: MusicViewModel) {
 
 /**
  * 64 dp song row (tablet/mobile list style): 48 dp artwork, title over artist • album,
- * duration, favourite heart and "⋯" (song actions). Hairline divider starts under the text.
+ * duration; long press opens the song actions. Hairline divider starts under the text.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CarSongRow(
     song: Song,
     isCurrent: Boolean,
-    isFavorite: Boolean,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
-    onFavorite: (() -> Unit)?,
-    onMore: (() -> Unit)?,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     subtitle: String = listOf(song.artist.ifBlank { "Unknown Artist" }, song.album).filter { it.isNotBlank() }.joinToString(" • "),
-    playingIndicator: (@Composable () -> Unit)? = null
+    playingIndicator: (@Composable () -> Unit)? = null,
+    showArt: Boolean = true
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isFocused by interaction.collectIsFocusedAsState()
@@ -449,14 +474,15 @@ internal fun CarSongRow(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(CarArtShape8)
-                .background(fill)
+                .background(fill, CarArtShape8)
                 .combinedClickable(interactionSource = interaction, indication = null, onClick = onClick, onLongClick = onLongPress)
-                .padding(start = 8.dp, end = 0.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AlbumArtImage(path = song.path, artworkUrl = song.artworkUrl, size = CarDims.RowArt, borderRadius = 8.dp)
-            Spacer(Modifier.width(14.dp))
+            if (showArt) {
+                AlbumArtImage(path = song.path, artworkUrl = song.artworkUrl, size = CarDims.RowArt, borderRadius = 8.dp)
+                Spacer(Modifier.width(14.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(
                     text = song.title.ifBlank { "Untitled" },
@@ -483,19 +509,6 @@ internal fun CarSongRow(
             if (!compact && song.duration > 0) {
                 Spacer(Modifier.width(12.dp))
                 Text(carFormatTime(song.duration), color = MobileTheme.textTertiary, fontSize = 13.sp, maxLines = 1)
-            }
-            if (onFavorite != null) {
-                CarIconButton(
-                    if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    if (isFavorite) "Remove from favorites" else "Add to favorites",
-                    onClick = onFavorite,
-                    size = 48.dp,
-                    glyph = 22.dp,
-                    tint = if (isFavorite) FavoriteRed else MobileTheme.textTertiary
-                )
-            }
-            if (onMore != null) {
-                CarIconButton(Icons.Rounded.MoreHoriz, "More actions", onClick = onMore, size = 48.dp, glyph = 22.dp, tint = MobileTheme.textSecondary)
             }
         }
         // Hairline under the text, not under the artwork

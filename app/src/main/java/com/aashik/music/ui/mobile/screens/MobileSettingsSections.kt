@@ -2,6 +2,20 @@ package com.aashik.music.ui.mobile.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -78,10 +92,42 @@ private fun RowLabel(title: String, subtitle: String?, modifier: Modifier = Modi
     }
 }
 
+/** One D-pad press moves a settings slider 5% of its range. */
+private const val SettingsSliderKeyStep = 0.05f
+
+/**
+ * D-pad focus cue for a whole settings row: a rounded accent wash drawn just outside the row's
+ * bounds, so focusing never shifts the layout. No border (AGENTS.md §7).
+ */
+private fun Modifier.rowFocusHighlight(focused: Boolean, color: Color): Modifier =
+    if (!focused) this else drawBehind {
+        val inset = Offset(10.dp.toPx(), 6.dp.toPx())
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(-inset.x, -inset.y),
+            size = Size(size.width + 2 * inset.x, size.height + 2 * inset.y),
+            cornerRadius = CornerRadius(12.dp.toPx())
+        )
+    }
+
+/**
+ * Toggle row. The glass switch is drag/tap only, so the row itself takes D-pad focus and
+ * Enter / OK flips it; touch input is unchanged.
+ */
 @Composable
 private fun ToggleRow(title: String, subtitle: String, checked: Boolean, backdrop: Backdrop, onChange: (Boolean) -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .rowFocusHighlight(focused, MobileTheme.accent.copy(alpha = 0.16f))
+            .onKeyEvent { e ->
+                val isOk = e.key == Key.DirectionCenter || e.key == Key.Enter || e.key == Key.NumPadEnter
+                if (isOk && e.type == KeyEventType.KeyUp) onChange(!checked)
+                isOk
+            }
+            .focusable(interactionSource = interaction),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RowLabel(title, subtitle, Modifier.weight(1f).padding(end = 12.dp))
@@ -99,23 +145,29 @@ private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onS
     ) {
         options.forEach { option ->
             val isSelected = option == selected
+            val interaction = remember { MutableInteractionSource() }
+            val isFocused by interaction.collectIsFocusedAsState()
+            val isHighlighted = isSelected || isFocused
             Box(
                 modifier = Modifier
                     .height(32.dp)
                     .clip(ChipShape)
                     .background(
-                        if (isSelected) MobileTheme.accent.copy(alpha = 0.22f)
-                        else MobileTheme.text.copy(alpha = 0.08f)
+                        when {
+                            isFocused -> MobileTheme.accent.copy(alpha = 0.32f)
+                            isSelected -> MobileTheme.accent.copy(alpha = 0.22f)
+                            else -> MobileTheme.text.copy(alpha = 0.08f)
+                        }
                     )
-                    .clickable { onSelect(option) }
+                    .clickable(interactionSource = interaction, indication = null) { onSelect(option) }
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label(option),
-                    color = if (isSelected) MobileTheme.accent else MobileTheme.text,
+                    color = if (isHighlighted) MobileTheme.accent else MobileTheme.text,
                     fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
         }
@@ -124,11 +176,12 @@ private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onS
 
 @Composable
 private fun ActionButton(text: String, backdrop: Backdrop, enabled: Boolean = true, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     LiquidButton(
         onClick = { if (enabled) onClick() },
         backdrop = backdrop,
-        surfaceColor = MobileTheme.text.copy(alpha = 0.10f),
-        modifier = Modifier.height(34.dp)
+        surfaceColor = if (focused) MobileTheme.accent.copy(alpha = 0.30f) else MobileTheme.text.copy(alpha = 0.10f),
+        modifier = Modifier.onFocusChanged { focused = it.hasFocus }.height(34.dp)
     ) {
         Text(text, fontSize = 11.sp, color = if (enabled) MobileTheme.accent else MobileTheme.textTertiary)
     }
@@ -227,7 +280,8 @@ fun MobileSpeedVolumeSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop)
                     value = testSpeed,
                     onValueChange = { viewModel.setTestSpeedKmh(it) },
                     valueRange = 0f..160f,
-                    backdrop = backdrop
+                    backdrop = backdrop,
+                    keyStep = SettingsSliderKeyStep
                 )
             }
         }

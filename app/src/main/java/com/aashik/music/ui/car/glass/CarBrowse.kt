@@ -1,5 +1,7 @@
 package com.aashik.music.ui.car.glass
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,7 +54,6 @@ import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.ui.mobile.screens.RadioCategoryTile
 import com.aashik.music.viewmodel.MusicViewModel
 
-private val StationFavoriteRed = Color(0xFFFF375F)
 
 // ─── Search ──────────────────────────────────────────────────────────────────
 
@@ -64,7 +65,6 @@ private val StationFavoriteRed = Color(0xFFFF375F)
 internal fun CarSearchResults(
     viewModel: MusicViewModel,
     currentSongId: String?,
-    favoritePaths: Set<String>,
     bottomInset: Dp,
     onSongActions: (Song) -> Unit,
     modifier: Modifier = Modifier
@@ -97,11 +97,8 @@ internal fun CarSearchResults(
                 CarSongRow(
                     song = song,
                     isCurrent = song.id == currentSongId,
-                    isFavorite = favoritePaths.contains(song.path),
                     onClick = { viewModel.play(song, playlist = localSongs) },
-                    onLongPress = { onSongActions(song) },
-                    onFavorite = { viewModel.toggleFavorite(song.path) },
-                    onMore = { onSongActions(song) }
+                    onLongPress = { onSongActions(song) }
                 )
             }
         }
@@ -113,12 +110,9 @@ internal fun CarSearchResults(
                 CarSongRow(
                     song = song,
                     isCurrent = song.id == currentSongId,
-                    isFavorite = favoritePaths.contains(song.path),
                     // Seed-only playlist: the player builds a similar-song radio from this track.
                     onClick = { viewModel.play(song, playlist = listOf(song)) },
-                    onLongPress = { onSongActions(song) },
-                    onFavorite = { viewModel.toggleFavorite(song.path) },
-                    onMore = { onSongActions(song) }
+                    onLongPress = { onSongActions(song) }
                 )
             }
         }
@@ -373,6 +367,7 @@ private fun ShelfCard(title: String, subtitle: String, art: String, onClick: () 
 }
 
 /** Radio / stream row: artwork, name, genre • bitrate, play, start-radio and favourite. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun CarStationRow(
     station: RadioStation,
@@ -383,13 +378,14 @@ internal fun CarStationRow(
     onStartRadio: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(76.dp)
             .clip(CarCardShape)
             .background(if (isPlaying) carSelectedFill else MobileTheme.panel)
-            .clickable(onClick = onPlay)
+            .combinedClickable(onClick = onPlay, onLongClick = { menuOpen = true })
             .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -401,14 +397,7 @@ internal fun CarStationRow(
             Text("${station.genre} • ${station.bitrate}", color = MobileTheme.textSecondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         CarIconButton(Icons.Rounded.Podcasts, "Start radio from this station", onClick = onStartRadio, size = 48.dp, glyph = 22.dp, tint = MobileTheme.textSecondary)
-        CarIconButton(
-            if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            if (isFavorite) "Remove from favorites" else "Add to favorites",
-            onClick = onFavorite,
-            size = 48.dp,
-            glyph = 22.dp,
-            tint = if (isFavorite) StationFavoriteRed else MobileTheme.textTertiary
-        )
+        com.aashik.music.ui.mobile.screens.StationMenu(menuOpen, { menuOpen = false }, isFavorite, onFavorite, onStartRadio)
         CarIconButton(Icons.Rounded.PlayArrow, "Play station", onClick = onPlay, size = 48.dp, glyph = 26.dp, tint = MobileTheme.accent)
     }
 }

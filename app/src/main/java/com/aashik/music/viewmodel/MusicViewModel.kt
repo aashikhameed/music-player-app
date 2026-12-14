@@ -277,6 +277,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _hideBottomBar = MutableStateFlow(appPrefs.getBoolean("hide_bottom_bar", false))
     val hideBottomBar: StateFlow<Boolean> = _hideBottomBar.asStateFlow()
 
+    // Car song lists: album art can be hidden to keep scrolling light on the headunit
+    private val _showAlbumArt = MutableStateFlow(appPrefs.getBoolean("car_show_album_art", true))
+    val showAlbumArt: StateFlow<Boolean> = _showAlbumArt.asStateFlow()
+
     // ── Video Playback Toggle & State ──
     private val _playVideoForStreams = MutableStateFlow(appPrefs.getBoolean("play_video_for_streams", false))
     val playVideoForStreams: StateFlow<Boolean> = _playVideoForStreams.asStateFlow()
@@ -1730,6 +1734,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         setHideBottomBar(!_hideBottomBar.value)
     }
 
+    fun setShowAlbumArt(show: Boolean) {
+        _showAlbumArt.value = show
+        appPrefs.edit().putBoolean("car_show_album_art", show).apply()
+    }
+
     private fun getCachedVideoId(song: Song): String? {
         val keyId = "yt_vid_" + song.id
         val keyPath = "yt_vid_" + song.path
@@ -2068,8 +2077,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             _songs.value = originalSongs
             updateFolderList()
 
-            // Background prefetch for cover art of the whole library, in list order, so scrolling hits cache
-            val preloadLimit = originalSongs.size
+            // Background prefetch for cover art of the first list page; later pages decode as they appear
+            val preloadLimit = minOf(originalSongs.size, com.aashik.music.ui.SongPageSize)
             val preloadPaths = ArrayList<String>(preloadLimit)
             for (i in 0 until preloadLimit) {
                 preloadPaths.add(originalSongs[i].path)
