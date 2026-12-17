@@ -11,8 +11,8 @@ android {
         applicationId = "com.aashik.music"
         minSdk = 30
         targetSdk = 34
-        versionCode = 95
-        versionName = "0.4.14"
+        versionCode = 96
+        versionName = "0.4.15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
