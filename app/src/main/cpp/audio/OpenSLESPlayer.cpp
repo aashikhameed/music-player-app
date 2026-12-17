@@ -210,11 +210,7 @@ void OpenSLESPlayer::bufferQueueCallbackStatic(SLAndroidSimpleBufferQueueItf bq,
     }
 }
 
-void OpenSLESPlayer::onBufferQueueCallback(SLAndroidSimpleBufferQueueItf bq) {
-    if (!mIsPlaying.load(std::memory_order_relaxed)) {
-        return;
-    }
-
+void OpenSLESPlayer::enqueueNextBufferLocked(SLAndroidSimpleBufferQueueItf bq) {
     uint8_t* currentBuffer = mQueueBuffers[mCurrentBufferIndex];
     mCurrentBufferIndex = (mCurrentBufferIndex + 1) % NUM_QUEUE_BUFFERS;
 
@@ -242,6 +238,19 @@ void OpenSLESPlayer::onBufferQueueCallback(SLAndroidSimpleBufferQueueItf bq) {
     (*bq)->Enqueue(bq, currentBuffer, QUEUE_BUFFER_SIZE);
 }
 
+void OpenSLESPlayer::onBufferQueueCallback(SLAndroidSimpleBufferQueueItf bq) {
+    std::unique_lock<std::mutex> lock(mConsumerMutex, std::try_to_lock);
+    if (!lock.owns_lock() || !mIsPlaying.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    SLAndroidSimpleBufferQueueState state{};
+    if ((*bq)->GetState(bq, &state) == SL_RESULT_SUCCESS && state.count >= NUM_QUEUE_BUFFERS) {
+        return; // primeQueue() already refilled this slot
+    }
+    enqueueNextBufferLocked(bq);
+}
+
 bool OpenSLESPlayer::play() {
     if (!mPlayerPlay || !mBufferQueue) return false;
 
@@ -253,6 +262,7 @@ bool OpenSLESPlayer::play() {
 }
 
 bool OpenSLESPlayer::pause() {
+    std::lock_guard<std::mutex> lock(mConsumerMutex);
     mIsPlaying.store(false, std::memory_order_release);
     if (mPlayerPlay) {
         SLresult result = (*mPlayerPlay)->SetPlayState(mPlayerPlay, SL_PLAYSTATE_PAUSED);
@@ -270,45 +280,34 @@ bool OpenSLESPlayer::stop() {
     return true;
 }
 
+// Drops queued hardware buffers and everything pending in the ring buffer. The producer must be
+// stopped, or be the calling thread.
 void OpenSLESPlayer::flush() {
+    std::lock_guard<std::mutex> lock(mConsumerMutex);
     if (mBufferQueue) {
         (*mBufferQueue)->Clear(mBufferQueue);
+    }
+    if (mRingBuffer) {
+        mRingBuffer->reset();
     }
     mCurrentBufferIndex = 0;
     mEqualizer.reset();
 }
 
 void OpenSLESPlayer::primeQueue() {
+    std::lock_guard<std::mutex> lock(mConsumerMutex);
     if (!mPlayerPlay || !mBufferQueue) return;
-    if (!mIsPlaying.load(std::memory_order_relaxed)) return;
+    if (!mIsPlaying.load(std::memory_order_acquire)) return;
 
     SLAndroidSimpleBufferQueueState state{};
     SLresult res = (*mBufferQueue)->GetState(mBufferQueue, &state);
     if (res != SL_RESULT_SUCCESS) return;
 
-    if (state.count == 0) {
-        for (size_t i = 0; i < NUM_QUEUE_BUFFERS; ++i) {
-            uint8_t* currentBuffer = mQueueBuffers[mCurrentBufferIndex];
-            mCurrentBufferIndex = (mCurrentBufferIndex + 1) % NUM_QUEUE_BUFFERS;
-
-            size_t bytesRead = 0;
-            if (mRingBuffer) {
-                bytesRead = mRingBuffer->read(currentBuffer, QUEUE_BUFFER_SIZE);
-            }
-            if (bytesRead > 0 && mOnBufferConsumed) {
-                mOnBufferConsumed(bytesRead);
-            }
-            if (bytesRead < QUEUE_BUFFER_SIZE) {
-                std::memset(currentBuffer + bytesRead, 0, QUEUE_BUFFER_SIZE - bytesRead);
-            }
-
-            mEqualizer.process(reinterpret_cast<int16_t*>(currentBuffer),
-                               QUEUE_BUFFER_SIZE / sizeof(int16_t),
-                               mSampleRate,
-                               mChannelCount);
-
-            (*mBufferQueue)->Enqueue(mBufferQueue, currentBuffer, QUEUE_BUFFER_SIZE);
-        }
+    const bool wasEmpty = (state.count == 0);
+    for (size_t i = state.count; i < NUM_QUEUE_BUFFERS; ++i) {
+        enqueueNextBufferLocked(mBufferQueue);
+    }
+    if (wasEmpty) {
         (*mPlayerPlay)->SetPlayState(mPlayerPlay, SL_PLAYSTATE_PLAYING);
     }
 }

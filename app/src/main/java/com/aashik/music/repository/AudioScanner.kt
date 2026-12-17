@@ -6,10 +6,11 @@ import android.provider.MediaStore
 import com.aashik.music.model.Song
 
 object AudioScanner {
+    /** Returns null when the media library could not be read, as opposed to being empty. */
     fun scan(
         context: Context,
         onProgress: (loaded: Int, total: Int) -> Unit = { _, _ -> }
-    ): List<Song> {
+    ): List<Song>? {
         val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Audio.Media.TITLE,
@@ -27,11 +28,11 @@ object AudioScanner {
             context.contentResolver.query(uri, projection, selection, null, sortOrder)
         } catch (_: Exception) {
             null
-        }
-        val total = cursor?.count ?: 0
+        } ?: return null
+        val total = cursor.count
         val songs = ArrayList<Song>(total.coerceAtLeast(16))
 
-        cursor?.use {
+        cursor.use {
             val titleCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
             val artistCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
             val albumCol = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)

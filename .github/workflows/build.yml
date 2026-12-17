@@ -39,10 +39,14 @@ jobs:
             echo "keystore_configured=true" >> "$GITHUB_OUTPUT"
           else
             echo "keystore_configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No release keystore configured: APKs get a throwaway debug key and cannot update earlier installs."
           fi
 
       - name: Give Gradle Execute Permission
         run: chmod +x ./gradlew
+
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest
 
       - name: Build Release APK
         run: ./gradlew assembleRelease

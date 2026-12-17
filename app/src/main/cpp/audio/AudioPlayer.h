@@ -65,6 +65,10 @@ public:
 
 private:
     void decoderThreadLoop();
+    void joinDecoderThread();
+    void startDecoderThread();
+    // After natural completion the decoder thread is gone; reposition and leave the track paused.
+    bool rearmCompletedTrack(int64_t positionMs);
     void setState(PlaybackState state);
     void notifyError(ResultCode code, const std::string& message);
 

@@ -119,6 +119,11 @@ class NotificationPlaybackService : Service() {
         }
     }
 
+    /** Stops routing media buttons to a ViewModel whose scope is gone; MusicPlayer takes over. */
+    fun clearViewModel(vm: MusicViewModel) {
+        if (viewModel === vm) viewModel = null
+    }
+
     private fun observePlayerState() {
         // 1. Track changes -> update metadata with artwork & duration
         serviceScope.launch {

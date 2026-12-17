@@ -525,7 +525,7 @@ private fun LibraryCard(viewModel: MusicViewModel) {
     CarCard("MUSIC LIBRARY") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label("Rescan device", "${songs.size} tracks in the current view", Modifier.weight(1f))
-            CarTextPillButton("Rescan", compact = LocalSettingsCompact.current) { viewModel.loadSongs() }
+            CarTextPillButton("Rescan", compact = LocalSettingsCompact.current) { viewModel.refetchSongs() }
         }
     }
 }
@@ -548,10 +548,25 @@ private fun AudioCard(viewModel: MusicViewModel) {
 /** Hardware / engine diagnostics (legacy SystemInfoSection + the HUD latency readout, decision D5). */
 @Composable
 private fun SystemCard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Read from the device so the card is true on a phone, a TV and a headunit alike
+    val platform = remember {
+        val device = listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL).filter { it.isNotBlank() }.joinToString(" ")
+        "$device • Android ${android.os.Build.VERSION.RELEASE} • ${android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown ABI"}"
+    }
+    val pipeline = remember {
+        val am = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val rate = am.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
+        val frames = am.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull()
+        val out = if (rate != null && rate > 0 && frames != null && frames > 0) {
+            "%.1f kHz • %.1f ms output buffer".format(rate / 1000f, frames * 1000f / rate)
+        } else "output format unavailable"
+        "$out • 96 KB lock-free ring buffer"
+    }
     CarCard("SYSTEM") {
-        Label("Platform", "Automotive headunit • ARM64 • Mali GPU")
+        Label("Platform", platform)
         Label("Audio core", "C++ OpenSL ES 1.1 + Direct Form II transposed biquad DSP")
-        Label("Audio pipeline", "48 kHz • 96 KB lock-free SPSC ring buffer • 5.3 ms output latency")
+        Label("Audio pipeline", pipeline)
         Label("Storage & cache", "SQLite WAL • NEON JPEG artwork cache • RGB_565 thumbnails")
     }
 }

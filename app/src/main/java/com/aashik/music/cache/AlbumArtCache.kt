@@ -81,10 +81,20 @@ object AlbumArtCache {
         return File(cacheDir, fileName)
     }
 
+    private fun canMarkNoArt(path: String): Boolean =
+        !path.startsWith("http", ignoreCase = true) && !streamArtworkMap.containsKey(path)
+
     private fun loadFromDisk(context: Context, path: String): Bitmap? {
-        if (getNoArtFile(context, path).exists()) {
-            noArtPaths.add(path)
-            return null
+        val marker = getNoArtFile(context, path)
+        if (marker.exists()) {
+            // Only local files without an online cover can be known to have no art, and only until
+            // the file is modified. A failed download must not hide a stream's cover for good.
+            val stillValid = canMarkNoArt(path) && File(path).lastModified() <= marker.lastModified()
+            if (stillValid) {
+                noArtPaths.add(path)
+                return null
+            }
+            marker.delete()
         }
         val file = getAlbumArtFile(context, path)
         return if (file.exists()) decodeScaledBitmap(file) else null
@@ -206,6 +216,7 @@ object AlbumArtCache {
                 memoryCache.put(path, diskBitmap)
                 return@withContext diskBitmap
             }
+            if (noArtPaths.contains(path)) return@withContext null
 
             // Deduplicate and throttle decoder concurrency
             val deferred = async {
@@ -218,7 +229,9 @@ object AlbumArtCache {
                             loadedBitmap
                         } else {
                             noArtPaths.add(path)
-                            try { getNoArtFile(context, path).createNewFile() } catch (_: Exception) {}
+                            if (canMarkNoArt(path)) {
+                                try { getNoArtFile(context, path).createNewFile() } catch (_: Exception) {}
+                            }
                             null
                         }
                     } finally {

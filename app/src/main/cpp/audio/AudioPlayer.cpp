@@ -103,11 +103,8 @@ ResultCode AudioPlayer::playTrack(const std::string& filePath, int64_t startPosi
     mActiveCrossfadeDurationSec.store(shouldCrossfade ? crossfadeSec : 0.0f, std::memory_order_release);
 
     // Stop and join the decoder thread before swapping decoders
-    mDecoderRunning.store(false, std::memory_order_release);
-    mDecoderCv.notify_all();
-    if (mDecoderThread.joinable()) {
-        mDecoderThread.join();
-    }
+    joinDecoderThread();
+    mIsSeeking.store(false, std::memory_order_release); // a seek left over from the previous track
 
     std::unique_ptr<AudioDecoder> oldDecoder;
     if (shouldCrossfade) {
@@ -121,7 +118,6 @@ ResultCode AudioPlayer::playTrack(const std::string& filePath, int64_t startPosi
             mDecoder->close();
             mDecoder.reset();
         }
-        mRingBuffer->reset();
         mOutputPlayer->flush();
     }
 
@@ -144,7 +140,6 @@ ResultCode AudioPlayer::playTrack(const std::string& filePath, int64_t startPosi
         if (oldFormat.sampleRate != format.sampleRate || oldFormat.channelCount != format.channelCount) {
             oldDecoder->close();
             oldDecoder.reset();
-            mRingBuffer->reset();
             mOutputPlayer->flush();
         }
     }
@@ -158,7 +153,8 @@ ResultCode AudioPlayer::playTrack(const std::string& filePath, int64_t startPosi
 
     mDurationMs.store(format.durationMs, std::memory_order_relaxed);
     mStartPositionMs.store(startPositionMs, std::memory_order_relaxed);
-    mRenderedBytes.store(0, std::memory_order_relaxed);
+    // While crossfading, the previous track's buffered tail still plays first; don't count it here.
+    mRenderedBytes.store(-static_cast<int64_t>(mRingBuffer->getAvailableRead()), std::memory_order_relaxed);
     mSampleRate.store(format.sampleRate, std::memory_order_relaxed);
     mChannels.store(format.channelCount, std::memory_order_relaxed);
     mCurrentPositionMs.store(startPositionMs, std::memory_order_relaxed);
@@ -186,9 +182,7 @@ ResultCode AudioPlayer::playTrack(const std::string& filePath, int64_t startPosi
     setState(PlaybackState::PLAYING);
 
     // Start decoder background thread
-    mDecoderRunning.store(true, std::memory_order_release);
-    mDecoderThread = std::thread(&AudioPlayer::decoderThreadLoop, this);
-    pthread_setname_np(mDecoderThread.native_handle(), "AudioDecoder");
+    startDecoderThread();
 
     // Wait until at least 8KB of PCM is pre-buffered or EOF reached via event-driven CV
     {
@@ -207,6 +201,37 @@ ResultCode AudioPlayer::playTrack(const std::string& filePath, int64_t startPosi
     return ResultCode::OK;
 }
 
+void AudioPlayer::joinDecoderThread() {
+    mDecoderRunning.store(false, std::memory_order_release);
+    mDecoderCv.notify_all();
+    if (mDecoderThread.joinable()) {
+        mDecoderThread.join();
+    }
+}
+
+void AudioPlayer::startDecoderThread() {
+    mDecoderRunning.store(true, std::memory_order_release);
+    mDecoderThread = std::thread(&AudioPlayer::decoderThreadLoop, this);
+    pthread_setname_np(mDecoderThread.native_handle(), "AudioDecoder");
+}
+
+bool AudioPlayer::rearmCompletedTrack(int64_t positionMs) {
+    if (!mDecoder) return false;
+    joinDecoderThread();
+    mIsSeeking.store(false, std::memory_order_release);
+    mOutputPlayer->pause();
+    mOutputPlayer->flush();
+    if (!mDecoder->seekTo(positionMs)) return false;
+
+    mActiveCrossfadeDurationSec.store(0.0f, std::memory_order_release);
+    mStartPositionMs.store(positionMs, std::memory_order_relaxed);
+    mRenderedBytes.store(0, std::memory_order_relaxed);
+    mCurrentPositionMs.store(positionMs, std::memory_order_relaxed);
+    setState(PlaybackState::PAUSED);
+    startDecoderThread();
+    return true;
+}
+
 ResultCode AudioPlayer::pause() {
     std::lock_guard<std::mutex> playLock(mPlayMutex);
     if (mState.load(std::memory_order_relaxed) != PlaybackState::PLAYING) {
@@ -220,6 +245,9 @@ ResultCode AudioPlayer::pause() {
 
 ResultCode AudioPlayer::resume() {
     std::lock_guard<std::mutex> playLock(mPlayMutex);
+    if (mState.load(std::memory_order_relaxed) == PlaybackState::COMPLETED) {
+        rearmCompletedTrack(0);
+    }
     if (mState.load(std::memory_order_relaxed) != PlaybackState::PAUSED) {
         return ResultCode::OK;
     }
@@ -236,12 +264,8 @@ ResultCode AudioPlayer::stop() {
     std::lock_guard<std::mutex> playLock(mPlayMutex);
 
     mOutputPlayer->stop();
-
-    mDecoderRunning.store(false, std::memory_order_release);
-    mDecoderCv.notify_all();
-    if (mDecoderThread.joinable()) {
-        mDecoderThread.join();
-    }
+    joinDecoderThread();
+    mIsSeeking.store(false, std::memory_order_release);
 
     if (mFadingDecoder) {
         mFadingDecoder->close();
@@ -251,7 +275,7 @@ ResultCode AudioPlayer::stop() {
         mDecoder->close();
         mDecoder.reset();
     }
-    mRingBuffer->reset();
+    mOutputPlayer->flush(); // PCM written between stop() and the join
 
     mCurrentPositionMs.store(0, std::memory_order_relaxed);
     setState(PlaybackState::STOPPED);
@@ -265,6 +289,9 @@ ResultCode AudioPlayer::seek(int64_t positionMs) {
     }
 
     positionMs = std::max((int64_t)0, std::min(positionMs, mDurationMs.load(std::memory_order_relaxed)));
+    if (mState.load(std::memory_order_relaxed) == PlaybackState::COMPLETED) {
+        return rearmCompletedTrack(positionMs) ? ResultCode::OK : ResultCode::ERROR_INVALID_STATE;
+    }
     mPendingSeekMs.store(positionMs, std::memory_order_release);
     mIsSeeking.store(true, std::memory_order_release);
     mDecoderCv.notify_one();
@@ -281,7 +308,7 @@ float AudioPlayer::getVolume() const {
 
 int64_t AudioPlayer::getCurrentPosition() const {
     int64_t baseMs = mStartPositionMs.load(std::memory_order_relaxed);
-    int64_t bytes = mRenderedBytes.load(std::memory_order_relaxed);
+    int64_t bytes = std::max<int64_t>(0, mRenderedBytes.load(std::memory_order_relaxed));
     int32_t sr = mSampleRate.load(std::memory_order_relaxed);
     int32_t ch = mChannels.load(std::memory_order_relaxed);
     if (sr <= 0) sr = 44100;
@@ -349,7 +376,6 @@ void AudioPlayer::decoderThreadLoop() {
             }
 
             mOutputPlayer->flush();
-            mRingBuffer->reset();
 
             if (mDecoder && mDecoder->seekTo(targetPos)) {
                 mStartPositionMs.store(targetPos, std::memory_order_release);
@@ -384,6 +410,7 @@ void AudioPlayer::decoderThreadLoop() {
                        mRingBuffer->getAvailableWrite() >= CHUNK_SIZE ||
                        mIsSeeking.load(std::memory_order_relaxed);
             });
+            mOutputPlayer->primeQueue(); // no-op unless a hardware callback was skipped
             continue;
         }
 
@@ -456,10 +483,16 @@ void AudioPlayer::decoderThreadLoop() {
             }
         } else if (mDecoder && mDecoder->isEof()) {
             std::unique_lock<std::mutex> lock(mDecoderMutex);
-            while (mRingBuffer->getAvailableRead() > 0 && mDecoderRunning.load(std::memory_order_relaxed)) {
+            while (mRingBuffer->getAvailableRead() > 0 && mDecoderRunning.load(std::memory_order_relaxed) &&
+                   !mIsSeeking.load(std::memory_order_acquire)) {
                 mDecoderCv.wait_for(lock, std::chrono::milliseconds(10), [this] {
-                    return !mDecoderRunning.load(std::memory_order_relaxed) || mRingBuffer->getAvailableRead() == 0;
+                    return !mDecoderRunning.load(std::memory_order_relaxed) || mRingBuffer->getAvailableRead() == 0 ||
+                           mIsSeeking.load(std::memory_order_relaxed);
                 });
+                mOutputPlayer->primeQueue();
+            }
+            if (mIsSeeking.load(std::memory_order_acquire)) {
+                continue; // user seeked back during the final buffered moments
             }
 
             if (mDecoderRunning.load(std::memory_order_relaxed)) {

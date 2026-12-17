@@ -88,6 +88,8 @@ fun MobileSearchScreen(
     val isSearchingOnline by viewModel.isSearchingOnline.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()
     var isSearchActive by remember { mutableStateOf(query.isNotEmpty()) }
+    // Local copy drives the text field; binding it to the async flow drops fast keystrokes.
+    var fieldText by remember { mutableStateOf(query) }
     var selectedScopeIndex by remember { mutableIntStateOf(0) } // 0: All (online + library), 1: Library
     // Leaving Search clears the query so the shared song list is not left filtered.
     DisposableEffect(Unit) { onDispose { viewModel.onSearchQueryChanged("") } }
@@ -130,12 +132,13 @@ fun MobileSearchScreen(
         // ─── LIQUID GLASS CAPSULE SEARCH BAR ───────────────────────────────────
         item {
             MobileGlassSearchBar(
-                query = query,
+                query = fieldText,
                 onQueryChange = {
+                    fieldText = it
                     setQuery(it)
                     if (it.isNotEmpty()) isSearchActive = true
                 },
-                onClear = { setQuery("") },
+                onClear = { fieldText = ""; setQuery("") },
                 placeholderText = "Search songs, artists, stations",
                 isActive = isSearchActive,
                 onActiveChange = { isSearchActive = it }

@@ -20,7 +20,6 @@ import java.nio.ByteOrder
 object Mp4TagEditor {
 
     private const val TAG = "Mp4TagEditor"
-    private val TAGS_TO_REPLACE = setOf("\u00A9nam", "\u00A9ART", "\u00A9alb", "covr")
 
     /**
      * Embeds metadata (title, artist, album) and album artwork into an MP4/M4A audio file.
@@ -245,14 +244,15 @@ object Mp4TagEditor {
                     val ilstLen = ByteBuffer.wrap(moovBytes, ilstPos, 4).order(ByteOrder.BIG_ENDIAN).int
                     val oldPayloadStart = ilstPos + 8
 
-                    // Filter existing tags to replace
+                    // Drop only the tags being rewritten, so missing input never erases existing ones
+                    val replacedTags = itemTags(newItems)
                     val keptPayload = java.io.ByteArrayOutputStream()
                     var p = oldPayloadStart
                     while (p + 8 <= ilstPos + ilstLen) {
                         val itemSz = ByteBuffer.wrap(moovBytes, p, 4).order(ByteOrder.BIG_ENDIAN).int
                         val itemTag = String(moovBytes, p + 4, 4, Charsets.ISO_8859_1)
                         if (itemSz <= 0) break
-                        if (itemTag !in TAGS_TO_REPLACE) {
+                        if (itemTag !in replacedTags) {
                             keptPayload.write(moovBytes, p, itemSz)
                         }
                         p += itemSz
@@ -363,6 +363,18 @@ object Mp4TagEditor {
         adjustCo64Offsets(updatedMoov, absInsertPos, delta)
 
         return MoovUpdateResult(updatedMoov, delta, absInsertPos)
+    }
+
+    private fun itemTags(items: ByteArray): Set<String> {
+        val tags = HashSet<String>()
+        var p = 0
+        while (p + 8 <= items.size) {
+            tags.add(String(items, p + 4, 4, Charsets.ISO_8859_1))
+            val size = ByteBuffer.wrap(items, p, 4).order(ByteOrder.BIG_ENDIAN).int
+            if (size <= 0) break
+            p += size
+        }
+        return tags
     }
 
     private fun updateBoxLength(bytes: ByteArray, offset: Int, newLength: Int) {

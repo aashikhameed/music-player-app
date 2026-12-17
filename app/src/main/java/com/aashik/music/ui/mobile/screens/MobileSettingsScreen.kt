@@ -290,7 +290,7 @@ fun MobileSettingsScreen(
                         }
 
                         LiquidButton(
-                            onClick = { viewModel.loadSongs() },
+                            onClick = { viewModel.refetchSongs() },
                             backdrop = backdrop,
                             surfaceColor = MobileTheme.text.copy(alpha = 0.10f),
                             modifier = Modifier.height(34.dp)

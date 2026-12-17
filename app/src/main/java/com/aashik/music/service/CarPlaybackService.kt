@@ -2,6 +2,7 @@ package com.aashik.music.service
 
 import android.os.Bundle
 import android.support.v4.media.MediaBrowserCompat
+import android.support.v4.media.MediaDescriptionCompat
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
@@ -16,13 +17,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CarPlaybackService : MediaBrowserServiceCompat() {
 
     private lateinit var mediaSession: MediaSessionCompat
     private var viewModel: MusicViewModel? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    var songList: List<Song> = emptyList()
 
     private val controllerListener: () -> Unit = {
         val currentSong = viewModel?.currentSong?.value ?: MusicController.currentSong
@@ -37,16 +38,14 @@ class CarPlaybackService : MediaBrowserServiceCompat() {
     }
 
     companion object {
+        private const val ROOT_ID = "root"
+        private const val ALL_SONGS_ID = "all_songs"
         var instance: CarPlaybackService? = null
     }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
-
-        serviceScope.launch(Dispatchers.IO) {
-            songList = MusicDatabase.getDatabase(this@CarPlaybackService).songDao().getAllSongs()
-        }
 
         mediaSession = MediaSessionCompat(this, "CarPlaybackService").apply {
             setFlags(MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS)
@@ -102,6 +101,24 @@ class CarPlaybackService : MediaBrowserServiceCompat() {
                     }
                 }
 
+                override fun onPlayFromMediaId(mediaId: String?, extras: Bundle?) {
+                    if (mediaId == null) return
+                    serviceScope.launch {
+                        val songs = loadSongs()
+                        val song = songs.firstOrNull { it.id == mediaId } ?: return@launch
+                        val vm = getActiveVm()
+                        if (vm != null) {
+                            vm.play(song, playlist = songs)
+                        } else {
+                            NotificationPlaybackService.startService(this@CarPlaybackService)
+                            val player = MusicPlayer.getInstance(this@CarPlaybackService)
+                            player.setPlaylist(songs, songs.indexOf(song))
+                            player.play(song)
+                        }
+                        MusicController.play(song)
+                    }
+                }
+
                 override fun onStop() {
                     val player = MusicPlayer.getInstance(this@CarPlaybackService)
                     player.stop()
@@ -121,14 +138,53 @@ class CarPlaybackService : MediaBrowserServiceCompat() {
         clientUid: Int,
         rootHints: Bundle?
     ): BrowserRoot? {
-        return BrowserRoot("root", null)
+        return BrowserRoot(ROOT_ID, null)
     }
 
     override fun onLoadChildren(
         parentId: String,
         result: Result<MutableList<MediaBrowserCompat.MediaItem>>
     ) {
-        result.sendResult(mutableListOf())
+        when (parentId) {
+            ROOT_ID -> result.sendResult(
+                mutableListOf(
+                    MediaBrowserCompat.MediaItem(
+                        MediaDescriptionCompat.Builder().setMediaId(ALL_SONGS_ID).setTitle("All Songs").build(),
+                        MediaBrowserCompat.MediaItem.FLAG_BROWSABLE
+                    )
+                )
+            )
+            ALL_SONGS_ID -> {
+                result.detach()
+                serviceScope.launch {
+                    val songs = loadSongs()
+                    val items = ArrayList<MediaBrowserCompat.MediaItem>(songs.size)
+                    for (song in songs) {
+                        items.add(
+                            MediaBrowserCompat.MediaItem(
+                                MediaDescriptionCompat.Builder()
+                                    .setMediaId(song.id)
+                                    .setTitle(song.title)
+                                    .setSubtitle(song.artist)
+                                    .build(),
+                                MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
+                            )
+                        )
+                    }
+                    result.sendResult(items)
+                }
+            }
+            else -> result.sendResult(mutableListOf())
+        }
+    }
+
+    private suspend fun loadSongs(): List<Song> = withContext(Dispatchers.IO) {
+        try {
+            MusicDatabase.getDatabase(this@CarPlaybackService).songDao().getAllSongs().filter { !it.isStream() }
+        } catch (e: Exception) {
+            android.util.Log.w("CarPlaybackService", "Could not read library: ${e.message}")
+            emptyList()
+        }
     }
 
     fun setViewModel(vm: MusicViewModel) {
@@ -165,6 +221,7 @@ class CarPlaybackService : MediaBrowserServiceCompat() {
                             PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
                             PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
                             PlaybackStateCompat.ACTION_SEEK_TO or
+                            PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID or
                             PlaybackStateCompat.ACTION_STOP
                 )
                 .setState(state, pos.coerceAtLeast(0L), speed, android.os.SystemClock.elapsedRealtime())

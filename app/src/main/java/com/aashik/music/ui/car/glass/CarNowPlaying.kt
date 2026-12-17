@@ -146,7 +146,7 @@ private val VideoScrim = Color(0x8C000000)
 private val WashScrim = Color(0x8C000000)
 private val OrbitMax = 620.dp
 private val TabularDigits = TextStyle(fontFeatureSettings = "tnum")
-private val HudBarHeight = 64.dp
+private val HudBarHeight = 52.dp
 /** HUD artwork at 70% brightness, so it sits back behind the controls. A colour filter: no extra layer or fill. */
 private val HudArtDim = ColorFilter.colorMatrix(ColorMatrix().apply { setToScale(0.7f, 0.7f, 0.7f, 1f) })
 
@@ -307,11 +307,11 @@ private fun NowPlayingBody(
         Box(Modifier.fillMaxWidth().height(HudBarHeight)) {
             CarIconButton(
                 Icons.Rounded.ArrowBackIosNew, "Close Now Playing", onClick = onClose,
-                size = HudBarHeight, glyph = 30.dp, modifier = Modifier.align(Alignment.CenterStart).offset(x = -(HudBarHeight - 30.dp) / 2)
+                size = HudBarHeight, glyph = 24.dp, modifier = Modifier.align(Alignment.CenterStart).offset(x = -(HudBarHeight - 24.dp) / 2)
             )
-            CarClock(fontSize = 26f, modifier = Modifier.align(Alignment.Center))
+            CarClock(fontSize = 20f, modifier = Modifier.align(Alignment.Center))
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (song != null) DownloadButton(viewModel, song, size = HudBarHeight, glyph = 34.dp, filled = false)
+                if (song != null) DownloadButton(viewModel, song, size = HudBarHeight, glyph = 26.dp, filled = false)
                 PaneToggle(Icons.Rounded.FormatQuote, "Lyrics", pane == CarPane.LYRICS) { onTogglePane(CarPane.LYRICS) }
                 PaneToggle(Icons.AutoMirrored.Rounded.FormatListBulleted, "Queue", pane == CarPane.UP_NEXT) { onTogglePane(CarPane.UP_NEXT) }
             }
@@ -353,7 +353,7 @@ private fun ArtworkWash(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
 @Composable
 private fun PaneToggle(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
     CarIconButton(
-        icon, label, onClick = onClick, size = HudBarHeight, glyph = 34.dp,
+        icon, label, onClick = onClick, size = HudBarHeight, glyph = 26.dp,
         filled = selected, tint = if (selected) MobileTheme.accent else MobileTheme.text
     )
 }

@@ -43,7 +43,50 @@ object WearMusicPlayer {
 
     private var mediaPlayer: MediaPlayer? = null
     private var audioManager: AudioManager? = null
-    private var audioFocusRequest: AudioFocusRequest? = null
+    private var appContext: Context? = null
+    private var isPrepared = false
+    private var resumeOnFocusGain = false
+    private var consecutiveErrors = 0
+    private const val MAX_CONSECUTIVE_ERRORS = 3
+
+    private val audioFocusRequest: AudioFocusRequest by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setOnAudioFocusChangeListener { change ->
+                when (change) {
+                    AudioManager.AUDIOFOCUS_LOSS -> {
+                        resumeOnFocusGain = false
+                        pause()
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                        val wasPlaying = _state.value.isPlaying
+                        pause()
+                        resumeOnFocusGain = wasPlaying
+                    }
+                    AudioManager.AUDIOFOCUS_GAIN -> if (resumeOnFocusGain) play()
+                }
+            }
+            .build()
+    }
+
+    private fun requestFocus(): Boolean {
+        val manager = audioManager ?: return true
+        return manager.requestAudioFocus(audioFocusRequest) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    /** Skips a broken track, but gives up after a few in a row (e.g. no network). */
+    private fun handlePlaybackError() {
+        stopProgressTracking()
+        isPrepared = false
+        _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
+        consecutiveErrors++
+        if (consecutiveErrors < MAX_CONSECUTIVE_ERRORS) next() else consecutiveErrors = 0
+    }
     private var progressJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
@@ -52,7 +95,8 @@ object WearMusicPlayer {
     private var isReplenishingQueue: Boolean = false
 
     fun initialize(context: Context) {
-        audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        appContext = context.applicationContext
+        audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
 
     fun setPlaylist(
@@ -94,7 +138,10 @@ object WearMusicPlayer {
     fun playSong(song: WearSong) {
         try {
             stopProgressTracking()
-            mediaPlayer?.stop()
+            isPrepared = false
+            resumeOnFocusGain = false
+            mediaPlayer?.setOnCompletionListener(null)
+            mediaPlayer?.setOnErrorListener(null)
             mediaPlayer?.release()
             mediaPlayer = null
 
@@ -124,7 +171,7 @@ object WearMusicPlayer {
                         .build()
                 )
                 try {
-                    setWakeMode(null, PowerManager.PARTIAL_WAKE_LOCK)
+                    appContext?.let { setWakeMode(it, PowerManager.PARTIAL_WAKE_LOCK) }
                 } catch (_: Throwable) {}
                 setDataSource(songToPlay.path)
                 setVolume(_state.value.volume, _state.value.volume)
@@ -132,8 +179,8 @@ object WearMusicPlayer {
                     next()
                 }
                 setOnErrorListener { _, _, _ ->
-                    _state.value = _state.value.copy(isPlaying = false, isBuffering = false)
-                    false
+                    handlePlaybackError()
+                    true // handled; returning false would also fire onCompletion
                 }
             }
             mediaPlayer = player
@@ -148,30 +195,36 @@ object WearMusicPlayer {
                 )
                 player.setOnPreparedListener { mp ->
                     if (mediaPlayer == mp) {
+                        isPrepared = true
+                        consecutiveErrors = 0
                         val duration = if (songToPlay.durationMs > 0) songToPlay.durationMs else mp.duration.toLong().coerceAtLeast(0L)
-                        mp.start()
+                        val canPlay = requestFocus()
+                        if (canPlay) mp.start()
                         _state.value = _state.value.copy(
-                            isPlaying = true,
+                            isPlaying = canPlay,
                             isBuffering = false,
                             durationMs = duration
                         )
-                        startProgressTracking()
+                        if (canPlay) startProgressTracking()
                     }
                 }
                 player.prepareAsync()
             } else {
                 player.prepare()
                 val duration = if (songToPlay.durationMs > 0) songToPlay.durationMs else player.duration.toLong()
-                player.start()
+                isPrepared = true
+                consecutiveErrors = 0
+                val canPlay = requestFocus()
+                if (canPlay) player.start()
 
                 _state.value = _state.value.copy(
                     currentSong = songToPlay,
-                    isPlaying = true,
+                    isPlaying = canPlay,
                     isBuffering = false,
                     durationMs = duration,
                     positionMs = 0L
                 )
-                startProgressTracking()
+                if (canPlay) startProgressTracking()
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -180,30 +233,23 @@ object WearMusicPlayer {
     }
 
     fun togglePlayPause() {
-        val player = mediaPlayer ?: return
-        if (player.isPlaying) {
-            player.pause()
-            _state.value = _state.value.copy(isPlaying = false)
-            stopProgressTracking()
-        } else {
-            player.start()
-            _state.value = _state.value.copy(isPlaying = true)
-            startProgressTracking()
-        }
+        if (_state.value.isPlaying) pause() else play()
     }
 
     fun play() {
         val player = mediaPlayer ?: return
-        if (!player.isPlaying) {
-            player.start()
-            _state.value = _state.value.copy(isPlaying = true)
-            startProgressTracking()
-        }
+        // Starting a player that is still buffering puts it in an error state; it starts by itself
+        if (!isPrepared || player.isPlaying || !requestFocus()) return
+        resumeOnFocusGain = false
+        player.start()
+        _state.value = _state.value.copy(isPlaying = true)
+        startProgressTracking()
     }
 
     fun pause() {
+        resumeOnFocusGain = false
         val player = mediaPlayer ?: return
-        if (player.isPlaying) {
+        if (isPrepared && player.isPlaying) {
             player.pause()
             _state.value = _state.value.copy(isPlaying = false)
             stopProgressTracking()

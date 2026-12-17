@@ -82,5 +82,34 @@ class Mp4TagEditorTest {
 
         temp.delete()
     }
-}
 
+    private fun box(type: String, payload: ByteArray): ByteArray =
+        ByteBuffer.allocate(8 + payload.size).order(ByteOrder.BIG_ENDIAN)
+            .putInt(8 + payload.size).put(type.toByteArray(Charsets.ISO_8859_1)).put(payload).array()
+
+    private fun contains(file: File, text: String) =
+        String(file.readBytes(), Charsets.ISO_8859_1).contains(text)
+
+    @Test
+    fun testRetaggingWithoutArtworkKeepsExistingCover() {
+        val temp = File.createTempFile("test_cover", ".m4a")
+        temp.writeBytes(box("ftyp", ByteArray(24)) + box("moov", box("mvhd", ByteArray(100))) + box("mdat", ByteArray(40_000)))
+        val cover = "COVERBYTES".toByteArray()
+
+        assertTrue(Mp4TagEditor.embedMetadata(temp, "Old", "Artist", "Album", cover))
+        assertTrue(Mp4TagEditor.embedMetadata(temp, "NewTitle", null, null, null))
+
+        assertTrue(contains(temp, "NewTitle"))
+        assertFalse(contains(temp, "Old"))
+        assertTrue("cover must survive", contains(temp, "COVERBYTES"))
+        assertTrue("artist must survive", contains(temp, "Artist"))
+        temp.delete()
+    }
+
+    @Test
+    fun testId3TagLength() {
+        val header = byteArrayOf('I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0, 0, 0, 2, 5)
+        assertEquals(10 + 2 * 128 + 5, com.aashik.music.service.StreamDownloadManager.id3TagLength(header))
+        assertEquals(0, com.aashik.music.service.StreamDownloadManager.id3TagLength(ByteArray(20)))
+    }
+}

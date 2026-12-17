@@ -92,7 +92,7 @@ static void registerCallbacks(JNIEnv* env, jobject bridgeObj) {
     listener.onThreadStarted = []() {
         if (jni::g_jvm) {
             JNIEnv* env = nullptr;
-            jni::g_jvm->AttachCurrentThread(&env, nullptr);
+            jni::g_jvm->AttachCurrentThreadAsDaemon(&env, nullptr);
         }
     };
 

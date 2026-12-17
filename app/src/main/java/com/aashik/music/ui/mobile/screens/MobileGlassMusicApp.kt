@@ -374,7 +374,7 @@ fun MobileGlassMusicApp(
                                 onSongClick = { song -> playIn(songs, song) },
                                 onPlayAllClick = { playAll(songs) },
                                 onShuffleClick = { shuffleAll(songs) },
-                                onRescanClick = { viewModel.loadSongs() },
+                                onRescanClick = { viewModel.refetchSongs() },
                                 onSettingsClick = { activeDetail = MobileDetailDestination.Settings },
                                 onDeleteSong = { song -> viewModel.deleteSong(song) },
                                 backdrop = backdrop

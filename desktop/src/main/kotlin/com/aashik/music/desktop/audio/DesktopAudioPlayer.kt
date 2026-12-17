@@ -109,6 +109,11 @@ object DesktopAudioPlayer {
     }
 
     fun resume() {
+        mediaPlayer?.let { p ->
+            // After the end of media JavaFX ignores play(); restart from the beginning instead.
+            val total = p.totalDuration
+            if (total != null && !total.isUnknown && p.currentTime.toMillis() >= total.toMillis() - 50) p.seek(Duration.ZERO)
+        }
         mediaPlayer?.play()
         _isPlaying.value = true
     }

@@ -128,7 +128,7 @@ object AppUpdateManager {
                 for (i in 0 until assets.length()) {
                     val asset = assets.getJSONObject(i)
                     val assetName = asset.optString("name", "")
-                    if (assetName.endsWith(".apk", ignoreCase = true)) {
+                    if (assetName.endsWith(".apk", ignoreCase = true) && !assetName.startsWith("wear", ignoreCase = true)) {
                         val downloadUrl = asset.optString("browser_download_url", "")
                         if (downloadUrl.isNotBlank()) {
                             apkUrl = downloadUrl
@@ -174,11 +174,13 @@ object AppUpdateManager {
     /**
      * Downloads the APK file with real-time percentage progress updates.
      */
-    suspend fun downloadUpdate(context: Context, downloadUrl: String, version: String): File? = withContext(Dispatchers.IO) {
+    suspend fun downloadUpdate(context: Context, downloadUrl: String, version: String, expectedSize: Long = 0L): File? = withContext(Dispatchers.IO) {
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetFile = File(updatesDir, "car-music-$version.apk")
 
-        if (targetFile.exists() && targetFile.length() > 1024 * 1024) {
+        val partFile = File(updatesDir, "car-music-$version.apk.part")
+
+        if (targetFile.exists() && isCompleteApk(context, targetFile, expectedSize)) {
             // Already downloaded
             _updateState.value = UpdateState.ReadyToInstall(targetFile, version)
             return@withContext targetFile
@@ -193,7 +195,7 @@ object AppUpdateManager {
 
             val buffer = ByteArray(8192)
             val input: InputStream = conn.inputStream
-            val output = FileOutputStream(targetFile)
+            val output = FileOutputStream(partFile)
 
             var lastReportPercent = -1
 
@@ -218,13 +220,28 @@ object AppUpdateManager {
             }
             conn.disconnect()
 
+            if (!isCompleteApk(context, partFile, expectedSize)) {
+                throw java.io.IOException("Downloaded file is incomplete")
+            }
+            targetFile.delete()
+            if (!partFile.renameTo(targetFile)) throw java.io.IOException("Could not save update")
+
             _updateState.value = UpdateState.ReadyToInstall(targetFile, version)
             return@withContext targetFile
         } catch (e: Exception) {
             Log.e(TAG, "Download error: ${e.message}", e)
             _updateState.value = UpdateState.Error("Download failed: ${e.message}")
-            if (targetFile.exists()) targetFile.delete()
+            partFile.delete()
             return@withContext null
+        }
+    }
+
+    private fun isCompleteApk(context: Context, file: File, expectedSize: Long): Boolean {
+        if (expectedSize > 0L && file.length() != expectedSize) return false
+        return try {
+            context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)?.packageName == context.packageName
+        } catch (_: Exception) {
+            false
         }
     }
 

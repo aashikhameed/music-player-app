@@ -66,7 +66,7 @@ fun MusicApp() {
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
 
-        if (isAudioGranted) {
+        if (isAudioGranted && songs.isEmpty()) {
             viewModel.loadSongs()
         }
         startAndBindService()
@@ -95,6 +95,37 @@ fun MusicApp() {
                     notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
+        }
+    }
+
+    // Deleting files this app didn't create needs the user's approval
+    val deleteDialogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result -> viewModel.onDeleteRequestResult(result.resultCode == android.app.Activity.RESULT_OK) }
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted -> viewModel.onDeleteRequestResult(granted) }
+    val deleteRequest by viewModel.deleteRequest.collectAsState()
+    LaunchedEffect(deleteRequest) {
+        val request = deleteRequest ?: return@LaunchedEffect
+        if (request.intentSender != null) {
+            deleteDialogLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build())
+        } else {
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    // Speed-compensated volume reads GPS speed, so ask for location only once it is switched on
+    val scvcMode by viewModel.scvcMode.collectAsState()
+    val locationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { viewModel.setupLocationUpdates() }
+    LaunchedEffect(scvcMode > 0) {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (scvcMode > 0 && !granted) {
+            locationLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
         }
     }
 

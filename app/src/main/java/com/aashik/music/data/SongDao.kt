@@ -7,16 +7,11 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.aashik.music.model.Song
 
 @Dao
 interface SongDao {
-    @Query("SELECT * FROM songs LIMIT 1")
-    suspend fun getLastPlayed(): Song?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun saveLastPlayed(song: Song)
-
     @Query("SELECT * FROM songs ORDER BY title COLLATE NOCASE ASC")
     suspend fun getAllSongs(): List<Song>
 
@@ -37,4 +32,11 @@ interface SongDao {
 
     @Query("DELETE FROM songs")
     suspend fun clearAll()
+
+    /** Swaps the library in one transaction so an interrupted rescan can't leave it empty. */
+    @Transaction
+    suspend fun replaceAll(songs: List<Song>) {
+        clearAll()
+        insertAll(songs)
+    }
 }

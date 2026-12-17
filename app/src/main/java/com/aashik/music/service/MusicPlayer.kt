@@ -31,6 +31,8 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
 
     companion object {
         private const val TAG = "MusicPlayer"
+        private const val REPEAT_ONE = 2
+        private const val MAX_RESOLVE_FAILURES = 3
 
         @Volatile
         private var instance: MusicPlayer? = null
@@ -70,6 +72,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
     var onCompletion: ((isAutoCrossfade: Boolean) -> Unit)? = null
 
     private var volumeReceiver: BroadcastReceiver? = null
+    @Volatile
     private var playlist: List<Song> = emptyList()
     private var currentIndex: Int = -1
 
@@ -78,6 +81,21 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
 
     @Volatile
     var activeRadioStationName: String? = null
+
+    /** True in sequential (non-repeating, non-shuffled) mode: playback ends after the last local song. */
+    @Volatile
+    var stopAtQueueEnd: Boolean = false
+
+    @Volatile
+    private var repeatMode: Int = 0
+
+    /** Whether something should follow the current song automatically. */
+    fun hasNextTrack(): Boolean {
+        val current = _currentSongFlow.value ?: return true
+        if (repeatMode == REPEAT_ONE || !stopAtQueueEnd || userQueue.isNotEmpty() || current.isStream()) return true
+        val list = playlist
+        return list.isEmpty() || list.last().id != current.id
+    }
 
     fun getPlaylist(): List<Song> = playlist
     fun getCurrentIndex(): Int = currentIndex
@@ -241,16 +259,12 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
                 val remainingMs = dur - positionMs
                 if (remainingMs in 0..crossfadeMs) {
                     val currentPath = _currentSongFlow.value?.path
-                    if (currentPath != null && currentPath != autoCrossfadeTriggeredPath) {
+                    if (currentPath != null && currentPath != autoCrossfadeTriggeredPath && hasNextTrack()) {
                         autoCrossfadeTriggeredPath = currentPath
                         isTransitioning = true
                         scope.launch(Dispatchers.Main) {
                             try {
-                                if (onCompletion != null) {
-                                    onCompletion?.invoke(true)
-                                } else {
-                                    playNext(isAutoCrossfade = true)
-                                }
+                                advanceAutomatically(isAutoCrossfade = true)
                             } finally {
                                 delay(1200L)
                                 isTransitioning = false
@@ -280,15 +294,26 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
             autoCrossfadeTriggeredPath = currentPath
             scope.launch(Dispatchers.Main) {
                 try {
-                    if (onCompletion != null) {
-                        onCompletion?.invoke(false)
-                    } else {
-                        playNext(isAutoCrossfade = false)
-                    }
+                    advanceAutomatically(isAutoCrossfade = false)
                 } finally {
                     delay(800L)
                     isTransitioning = false
                 }
+            }
+        }
+    }
+
+    /** Ends the current track: lets the UI layer decide, or advances here when no UI is alive. */
+    private fun advanceAutomatically(isAutoCrossfade: Boolean) {
+        val handler = onCompletion
+        val current = _currentSongFlow.value
+        when {
+            handler != null -> handler(isAutoCrossfade)
+            repeatMode == REPEAT_ONE && current != null -> play(current, isAutoCrossfade)
+            hasNextTrack() -> playNext(isAutoCrossfade)
+            else -> {
+                pause()
+                seekTo(0L)
             }
         }
     }
@@ -329,7 +354,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
                 currentIndex = idx
                 _currentIndexFlow.value = idx
             }
-            play(nextSong, isAutoCrossfade)
+            playResolving(nextSong, isAutoCrossfade)
             com.aashik.music.controller.MusicController.play(nextSong)
             return
         }
@@ -340,7 +365,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         currentIndex = nextIdx
         _currentIndexFlow.value = nextIdx
         val nextSong = playlist[nextIdx]
-        play(nextSong, isAutoCrossfade)
+        playResolving(nextSong, isAutoCrossfade)
         com.aashik.music.controller.MusicController.play(nextSong)
     }
 
@@ -352,8 +377,89 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         currentIndex = prevIdx
         _currentIndexFlow.value = prevIdx
         val prevSong = playlist[prevIdx]
-        play(prevSong, isAutoCrossfade = false)
+        playResolving(prevSong, isAutoCrossfade = false)
         com.aashik.music.controller.MusicController.play(prevSong)
+    }
+
+    private var sleepPauseJob: Job? = null
+
+    /** Keeps a sleep timer alive when the UI (and its ViewModel) is gone but playback continues in the service. */
+    fun scheduleSleepPause(seconds: Int) {
+        sleepPauseJob?.cancel()
+        if (seconds <= 0) return
+        sleepPauseJob = scope.launch {
+            delay(seconds * 1000L)
+            pause()
+        }
+    }
+
+    fun cancelSleepPause() {
+        sleepPauseJob?.cancel()
+        sleepPauseJob = null
+    }
+
+    private var errorRetrySongId: String? = null
+    private var consecutiveStreamErrors = 0
+
+    /** A stream died (network drop, expired link): retry the same track from where it stopped once, then skip ahead. */
+    private fun recoverFromStreamError(song: Song) {
+        if (_currentSongFlow.value?.id != song.id) return
+        val position = _positionFlow.value
+        if (errorRetrySongId != song.id) {
+            errorRetrySongId = song.id
+            scope.launch {
+                delay(1500L)
+                if (_currentSongFlow.value?.id == song.id && !_isPlayingFlow.value) {
+                    play(song, startPositionMs = position)
+                }
+            }
+            return
+        }
+        errorRetrySongId = null
+        if (++consecutiveStreamErrors < MAX_RESOLVE_FAILURES && hasNextTrack()) playNext() else consecutiveStreamErrors = 0
+    }
+
+    private var resolveJob: Job? = null
+    private var pendingResolve: Song? = null
+    private var resolveFailures = 0
+
+    /** Plays [song], first looking up a playable URL if it is an online track without a direct link. */
+    private fun playResolving(song: Song, isAutoCrossfade: Boolean) {
+        if (song.isDirectPlayable() || isAudioSilencedForVideo) {
+            play(song, isAutoCrossfade)
+            return
+        }
+        playJob?.cancel()
+        resolveJob?.cancel()
+        stopStreamPlayback()
+        nativeBridge.stop()
+        resetPlaybackForNewTrack(song)
+        pendingResolve = song
+        _isTrackBufferingFlow.value = true
+        resolveJob = scope.launch(Dispatchers.IO) {
+            val resolved = try {
+                OnlineStreamRepository.resolvePlayableSong(song)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Stream lookup failed: ${e.message}")
+                song
+            }
+            withContext(Dispatchers.Main) {
+                if (pendingResolve !== song) return@withContext
+                if (resolved.isDirectPlayable()) {
+                    resolveFailures = 0
+                    play(resolved, isAutoCrossfade)
+                } else if (++resolveFailures < MAX_RESOLVE_FAILURES) {
+                    playNext()
+                } else {
+                    resolveFailures = 0
+                    pendingResolve = null
+                    _isTrackBufferingFlow.value = false
+                    _isPlayingFlow.value = false
+                }
+            }
+        }
     }
 
     private fun initStreamEqualizer(audioSessionId: Int) {
@@ -390,7 +496,8 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
             val gains = if (currentPreset in PRESET_GAINS.indices) {
                 PRESET_GAINS[currentPreset]
             } else {
-                FloatArray(5) { band -> nativeBridge.getEqualizerBandGain(band) }
+                // System bands sit near 60/230/910/3.6k/14k Hz: native bands 62/250/1k/4k/16k Hz
+                FloatArray(5) { band -> nativeBridge.getEqualizerBandGain(band * 2 + 1) }
             }
 
             for (band in 0 until minOf(numBands, 5)) {
@@ -430,16 +537,12 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
                             val remainingMs = dur - pos
                             if (remainingMs in 0..crossfadeMs) {
                                 val currentPath = _currentSongFlow.value?.path
-                                if (currentPath != null && currentPath != autoCrossfadeTriggeredPath) {
+                                if (currentPath != null && currentPath != autoCrossfadeTriggeredPath && hasNextTrack()) {
                                     autoCrossfadeTriggeredPath = currentPath
                                     isTransitioning = true
                                     withContext(Dispatchers.Main) {
                                         try {
-                                            if (onCompletion != null) {
-                                                onCompletion?.invoke(true)
-                                            } else {
-                                                playNext(isAutoCrossfade = true)
-                                            }
+                                            advanceAutomatically(isAutoCrossfade = true)
                                         } finally {
                                             delay(crossfadeMs + 800L)
                                             isTransitioning = false
@@ -551,15 +654,25 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         }
     }
 
-    fun play(song: Song, isAutoCrossfade: Boolean = false) {
+    /** Shows a restored position for a song that has not been loaded yet. */
+    fun setIdlePosition(positionMs: Long, durationMs: Long) {
+        if (_currentSongFlow.value != null) return
+        _durationFlow.value = durationMs.coerceAtLeast(1L)
+        _positionFlow.value = positionMs.coerceIn(0L, _durationFlow.value)
+    }
+
+    fun play(song: Song, isAutoCrossfade: Boolean = false, startPositionMs: Long = 0L) {
+        resolveJob?.cancel()
+        pendingResolve = null
         val idx = playlist.indexOfFirst { it.id == song.id }
         if (idx != -1) {
             currentIndex = idx
             _currentIndexFlow.value = idx
         }
         _currentSongFlow.value = song
-        _positionFlow.value = 0L
+        _positionFlow.value = startPositionMs
         _durationFlow.value = song.duration
+        streamElapsedMs = startPositionMs
 
         if (isAudioSilencedForVideo) {
             // Video mode handles playback via WebView; bypass native & streaming engines completely
@@ -578,16 +691,14 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         }
 
         trackStartTimeMs = System.currentTimeMillis()
-        if (!isAutoCrossfade) {
-            autoCrossfadeTriggeredPath = null
-        }
+        // Always clear: when the same song repeats, a stale path would swallow its next completion.
+        // Late callbacks from the outgoing track are rejected by the trackStartTimeMs guards.
+        autoCrossfadeTriggeredPath = null
         isTransitioning = true
         scope.launch {
             delay(1000L)
             isTransitioning = false
         }
-        _currentSongFlow.value = song
-        _positionFlow.value = 0L
         _durationFlow.value = if (song.duration > 0) song.duration else 0L
 
         playJob?.cancel()
@@ -653,6 +764,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
             // Must be set before activating: an already-prepared stream starts synchronously and
             // the position ticker stops itself if it finds no current player.
             streamMediaPlayer = holder.mp
+            holder.startPositionMs = startPositionMs
             activateStream(holder, song, isAutoCrossfade, shouldFadeIn)
         } else {
             _isTrackBufferingFlow.value = false
@@ -675,7 +787,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
 
             playJob = scope.launch(Dispatchers.IO) {
                 if (isAudioSilencedForVideo) return@launch
-                val res = nativeBridge.playTrack(song.path, 0L, isAutoCrossfade)
+                val res = nativeBridge.playTrack(song.path, startPositionMs, isAutoCrossfade)
                 if (res == 0) {
                     if (isAudioSilencedForVideo) {
                         nativeBridge.pause()
@@ -706,6 +818,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         @Volatile var failed = false
         var isAutoCrossfade = false
         var shouldFadeIn = false
+        var startPositionMs = 0L
     }
 
     private var preloadedStream: StreamHolder? = null
@@ -774,6 +887,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
                     _isTrackBufferingFlow.value = false
                     _isPlayingFlow.value = false
                     stopStreamTicker()
+                    recoverFromStreamError(song)
                 } else {
                     holder.failed = true
                 }
@@ -802,6 +916,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         if (holder.failed) {
             _isTrackBufferingFlow.value = false
             _isPlayingFlow.value = false
+            recoverFromStreamError(song)
             return
         }
         try { holder.mp.setVolume(if (shouldFadeIn) 0.0f else 1.0f, if (shouldFadeIn) 0.0f else 1.0f) } catch (_: Exception) {}
@@ -821,8 +936,13 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
             }
             player.start()
             _isPlayingFlow.value = true
+            consecutiveStreamErrors = 0
+            if (holder.startPositionMs == 0L) errorRetrySongId = null // a retry resumes mid-track and keeps its flag
             val dur = if (player.duration > 0) player.duration.toLong() else if (song.duration > 0) song.duration else 0L
             _durationFlow.value = dur
+            if (holder.startPositionMs in 1L until dur) {
+                player.seekTo(holder.startPositionMs, MediaPlayer.SEEK_CLOSEST)
+            }
             startStreamTicker()
             initStreamEqualizer(player.audioSessionId)
 
@@ -865,6 +985,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         if (isAudioSilencedForVideo) {
             return
         }
+        resolveJob?.cancel() // pendingResolve stays set, so resume() looks the track up again
         if (_currentSongFlow.value?.isStream() == true && streamMediaPlayer != null) {
             try {
                 streamMediaPlayer?.pause()
@@ -882,6 +1003,8 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         _isTrackBufferingFlow.value = false
         resumeOnFocusGain = false
         playJob?.cancel()
+        resolveJob?.cancel()
+        pendingResolve = null
         autoCrossfadeTriggeredPath = null
         isTransitioning = false
         stopStreamPlayback()
@@ -905,6 +1028,16 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         resumeOnFocusGain = false
         if (isAudioSilencedForVideo) {
             _isPlayingFlow.value = true
+            return
+        }
+        autoCrossfadeTriggeredPath = null // replaying a finished song must be able to finish again
+        val current = _currentSongFlow.value ?: return // nothing loaded: don't report "playing"
+        if (pendingResolve != null) {
+            playResolving(current, isAutoCrossfade = false)
+            return
+        }
+        if (current.isStream() && streamMediaPlayer == null) {
+            playResolving(current, isAutoCrossfade = false)
             return
         }
         try {
@@ -990,6 +1123,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
     }
 
     fun setRepeatMode(mode: Int) {
+        repeatMode = mode
         nativeBridge.setRepeatMode(mode)
     }
 

@@ -166,7 +166,7 @@ object OnlineStreamRepository {
 
         val cacheKey = "${cleanTitle}::${cleanArtist.lowercase()}"
         resolvedSongCache[cacheKey]?.let { cached ->
-            return@withContext cached
+            return@withContext cached.copy(id = song.id)
         }
         streamUrlCache[cacheKey]?.let { cachedUrl ->
             return@withContext song.copy(path = cachedUrl)

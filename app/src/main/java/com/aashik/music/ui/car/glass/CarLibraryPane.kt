@@ -224,7 +224,7 @@ internal fun CarLibraryPane(
                     columns = gridColumns,
                     bottomInset = bottomInset,
                     onOpen = { viewModel.openFolder(it.path) },
-                    onScan = { viewModel.loadSongs() },
+                    onScan = { viewModel.refetchSongs() },
                     modifier = Modifier.fillMaxSize()
                 )
                 else -> SongGrid(
@@ -286,7 +286,7 @@ private fun TitleRow(
         }
         Spacer(Modifier.width(16.dp))
         if (isSearchOpen) {
-            SearchField(query = searchQuery, onQueryChange = onQueryChange, onClose = onCloseSearch)
+            SearchField(initialQuery = searchQuery, onQueryChange = onQueryChange, onClose = onCloseSearch)
         } else {
             trailing?.invoke()
         }
@@ -294,7 +294,10 @@ private fun TitleRow(
 }
 
 @Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit, onClose: () -> Unit) {
+private fun SearchField(initialQuery: String, onQueryChange: (String) -> Unit, onClose: () -> Unit) {
+    // Own the text locally: binding the field to an asynchronously updated flow drops fast keystrokes.
+    var query by remember { mutableStateOf(initialQuery) }
+    val onQueryChange: (String) -> Unit = { query = it; onQueryChange(it) }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -630,7 +633,7 @@ private fun CarScanEmptyState(viewModel: MusicViewModel, modifier: Modifier = Mo
         message = if (hasPermission) "Add music to this device, then rescan the library."
         else "Grant audio access so the player can find songs on this device.",
         actionLabel = if (hasPermission) "Rescan library" else "Allow access",
-        onAction = { if (hasPermission) viewModel.loadSongs() else launcher.launch(audioPermission) },
+        onAction = { if (hasPermission) viewModel.refetchSongs() else launcher.launch(audioPermission) },
         modifier = modifier
     )
 }

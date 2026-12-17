@@ -48,7 +48,7 @@ This automated gatekeeper enforces:
 1. Multi-file static performance audit across all source files (`audit_performance.sh`).
 2. `./gradlew testDebugUnitTest` must pass with zero failures.
 3. `./gradlew assembleRelease` must succeed with R8 full-mode shrinking enabled.
-4. Target APK must remain an ARM64-only binary (`arm64-v8a`) under 4 MB.
+4. Target APK must contain only ARM binaries (`arm64-v8a`, plus `armeabi-v7a` for Android TV and 32-bit headunits) and stay under 5 MB.
 
 ---
 

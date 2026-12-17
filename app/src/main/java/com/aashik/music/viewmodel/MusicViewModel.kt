@@ -59,9 +59,22 @@ enum class LibraryTab {
 }
 
 private const val TAG = "MusicViewModel"
+private const val SESSION_SAVE_INTERVAL_MS = 15_000L
+
+/** A song whose file can only be removed after the user approves. Null sender = needs storage permission. */
+class DeleteRequest(val song: Song, val intentSender: android.content.IntentSender?)
 
 class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val musicPlayer = MusicPlayer.getInstance(application)
+
+    // Declared first: property initializers below read from it
+    private val appPrefs = application.getSharedPreferences("automotive_prefs", Context.MODE_PRIVATE)
+
+    private var refetchJob: Job? = null
+    private var loadJob: Job? = null
+
+    // Separate small file: it is rewritten during playback and must stay cheap on eMMC
+    private val sessionPrefs = application.getSharedPreferences("playback_session", Context.MODE_PRIVATE)
     private val _isPlaying = MutableStateFlow(musicPlayer.isPlayingFlow.value)
     val isPlaying: StateFlow<Boolean> = _isPlaying
 
@@ -250,8 +263,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _artworkCacheSize = MutableStateFlow(0L)
     val artworkCacheSize: StateFlow<Long> = _artworkCacheSize.asStateFlow()
-
-    private val appPrefs = application.getSharedPreferences("automotive_prefs", Context.MODE_PRIVATE)
 
     private val _playbackMode = MutableStateFlow(
         try {
@@ -498,6 +509,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val sleepTimerRemainingSec: StateFlow<Int> = _sleepTimerRemainingSec.asStateFlow()
 
     private var sleepTimerJob: Job? = null
+    private var completionHandler: ((Boolean) -> Unit)? = null
     private var usbReceiver: android.content.BroadcastReceiver? = null
     private var locationManager: LocationManager? = null
     private val locationListener = object : LocationListener {
@@ -602,22 +614,44 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        musicPlayer.onCompletion = { isAutoCrossfade ->
+        val onTrackCompletion: (Boolean) -> Unit = { isAutoCrossfade ->
             if (_playbackMode.value == PlaybackMode.REPEAT_ONE) {
                 _currentSong.value?.let { current ->
-                    seekTo(0)
                     play(current, playlist = activePlaylist, isAutoCrossfade = isAutoCrossfade, direction = 0)
                     MusicController.play(current)
                 }
+            } else if (!musicPlayer.hasNextTrack()) {
+                // End of a sequential playlist with repeat off
+                pause()
+                seekTo(0)
             } else {
                 playNextSong(isAutoCrossfade = isAutoCrossfade)
+            }
+        }
+        completionHandler = onTrackCompletion
+        musicPlayer.onCompletion = onTrackCompletion
+
+        viewModelScope.launch {
+            _playbackMode.collect { mode ->
+                musicPlayer.stopAtQueueEnd = (mode == PlaybackMode.QUEUE)
+                musicPlayer.setRepeatMode(if (mode == PlaybackMode.REPEAT_ONE) 2 else 0)
+            }
+        }
+        viewModelScope.launch {
+            var lastSaved = 0L
+            positionFlow.collect { pos ->
+                if (musicPlayer.currentSongFlow.value != null && kotlin.math.abs(pos - lastSaved) >= SESSION_SAVE_INTERVAL_MS) {
+                    lastSaved = pos
+                    savePlaybackPosition(pos)
+                }
             }
         }
 
         viewModelScope.launch {
             if (musicPlayer.currentSongFlow.value == null && _currentSong.value == null) {
-                val saved = songDao.getLastPlayed()
-                if (saved != null && _currentSong.value == null && musicPlayer.currentSongFlow.value == null) {
+                val saved = if (_autoResume.value) readLastPlayed() else null
+                if (saved != null) {
+                    musicPlayer.setIdlePosition(sessionPrefs.getLong("position", 0L), saved.duration)
                     _currentSong.value = saved
                     _navigatingTrack.value = NavigatingTrack(song = saved, direction = 1, transitionId = ++transitionSeq)
                 }
@@ -635,7 +669,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         musicPlayer.setEqualizerEnabled(initialEnabled)
         musicPlayer.setEqualizerPreset(initialPreset)
         musicPlayer.setEqualizerHpfMode(initialHpf)
-        if (initialPreset == 5) {
+        if (initialPreset == com.aashik.music.model.EqualizerPresetRegistry.PRESET_CUSTOM) {
             initialBands.forEachIndexed { index, gain ->
                 musicPlayer.setEqualizerBandGain(index, gain)
             }
@@ -1076,6 +1110,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSleepTimer(minutes: Int) {
+        musicPlayer.cancelSleepPause()
         _sleepTimerMinutes.value = minutes
         sleepTimerJob?.cancel()
         if (minutes <= 0) {
@@ -1572,7 +1607,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         if (state is UpdateState.UpdateAvailable) {
             viewModelScope.launch {
                 val app = getApplication<Application>()
-                val file = AppUpdateManager.downloadUpdate(app, state.apkDownloadUrl, state.latestVersion)
+                val file = AppUpdateManager.downloadUpdate(app, state.apkDownloadUrl, state.latestVersion, state.apkSize)
                 if (file != null) {
                     AppUpdateManager.installApk(context ?: app, file)
                 }
@@ -1966,8 +2001,41 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun hasAudioPermission(): Boolean {
+        val permission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(getApplication(), permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    /** Publishes a freshly loaded library without disturbing a different playlist that is playing. */
+    private fun applyLibrary(library: List<Song>) {
+        val playing = musicPlayer.currentSongFlow.value
+        val wasPlayingLibrary = activePlaylist === originalSongs
+        originalSongs = library
+        _songs.value = library
+
+        val index = if (playing != null) library.indexOfFirst { it.id == playing.id } else 0
+        if (playing != null && activePlaylist.isNotEmpty() && !(wasPlayingLibrary && index >= 0)) return
+
+        activePlaylist = library
+        shuffledSongs = if (playing != null && index >= 0) {
+            (listOf(library[index]) + library.filter { it.id != playing.id }.shuffled()).toMutableList()
+        } else {
+            library.shuffled().toMutableList()
+        }
+        activeShuffledSongs = shuffledSongs
+        if (_isShuffleOn.value) musicPlayer.setPlaylist(shuffledSongs, 0)
+        else musicPlayer.setPlaylist(library, index.coerceAtLeast(0))
+    }
+
     fun refetchSongs() {
-        viewModelScope.launch {
+        if (!hasAudioPermission()) return
+        refetchJob?.cancel()
+        refetchJob = viewModelScope.launch {
+            loadJob?.join()
             _isRefetching.value = true
             _refetchStatus.value = "Deep scanning storage & USB drives..."
             val context = getApplication<Application>().applicationContext
@@ -1976,16 +2044,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     _loadedCount.value = loaded
                     _totalCount.value = total
                 }
-                songDao.clearAll()
-                songDao.insertAll(songs)
-                songs.filter { !it.isStream() }
+                if (songs != null) songDao.replaceAll(songs)
+                songs?.filter { !it.isStream() }
+            }
+            if (scanned == null) {
+                _refetchStatus.value = "Could not read storage. Your library was kept."
+                _isRefetching.value = false
+                return@launch
             }
 
-            originalSongs = scanned
-            activePlaylist = scanned
-            shuffledSongs = originalSongs.shuffled().toMutableList()
-            activeShuffledSongs = shuffledSongs
-            _songs.value = originalSongs
+            applyLibrary(scanned)
             updateFolderList()
             updateArtworkCacheSize()
 
@@ -2001,16 +2069,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 com.aashik.music.utils.loadAlbumArt(path)
             }
 
-            val activeList = if (_isShuffleOn.value) shuffledSongs else originalSongs
-            musicPlayer.setPlaylist(activeList, 0)
-
             _refetchStatus.value = "Found ${scanned.size} songs in ${_folders.value.size} folders"
             _isRefetching.value = false
         }
     }
 
     fun loadSongs() {
-        viewModelScope.launch {
+        if (loadJob?.isActive == true) return
+        loadJob = viewModelScope.launch {
             _isLoading.value = true
             val context = getApplication<Application>().applicationContext
             val loadedSongs = withContext(Dispatchers.IO) {
@@ -2020,18 +2086,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 if (streamEntries.isNotEmpty()) {
                     streamEntries.forEach { songDao.delete(it) }
                 }
-                val localDbSongs = dbSongs.filter { !it.isStream() }
+                // Older versions stored a second row when a downloaded song was played via its online entry
+                val (aliases, others) = dbSongs.filter { !it.isStream() }.partition { it.id.startsWith("online_") }
+                val ownedPaths = others.mapTo(HashSet()) { it.path }
+                val (duplicates, uniqueAliases) = aliases.partition { it.path in ownedPaths }
+                duplicates.forEach { songDao.delete(it) }
+                val localDbSongs = if (uniqueAliases.isEmpty()) others else dbSongs.filter { !it.isStream() && it !in duplicates }
                 if (localDbSongs.isEmpty()) {
-                    val hasPermission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_MEDIA_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    } else {
-                        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    }
-                    if (hasPermission) {
+                    if (hasAudioPermission()) {
                         val scannedSongs = AudioScanner.scan(context) { loaded, total ->
                             _loadedCount.value = loaded
                             _totalCount.value = total
-                        }
+                        } ?: emptyList()
                         songDao.insertAll(scannedSongs)
                         scannedSongs
                     } else {
@@ -2066,15 +2132,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            originalSongs = loadedSongs.filter { !it.isStream() }
-            activePlaylist = originalSongs
-
-            if (shuffledSongs.isEmpty()) {
-                shuffledSongs = originalSongs.shuffled().toMutableList()
-            }
-            activeShuffledSongs = shuffledSongs
-
-            _songs.value = originalSongs
+            applyLibrary(loadedSongs.filter { !it.isStream() })
             updateFolderList()
 
             // Background prefetch for cover art of the first list page; later pages decode as they appear
@@ -2090,9 +2148,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 com.aashik.music.utils.loadAlbumArt(path)
             }
 
-            val activeList = if (_isShuffleOn.value) shuffledSongs else originalSongs
-            musicPlayer.setPlaylist(activeList, 0)
-
             if (_currentSong.value == null) {
                 _currentSong.value = shuffledSongs.firstOrNull()
             }
@@ -2101,13 +2156,53 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun saveLastPlayed(song: Song) {
+        val json = org.json.JSONObject()
+            .put("id", song.id)
+            .put("title", song.title)
+            .put("artist", song.artist)
+            .put("album", song.album)
+            .put("duration", song.duration)
+            .put("path", song.path)
+            .put("artworkUrl", song.artworkUrl ?: "")
+        sessionPrefs.edit().putString("song", json.toString()).putLong("position", 0L).apply()
+    }
+
+    private fun savePlaybackPosition(positionMs: Long) {
+        sessionPrefs.edit().putLong("position", positionMs).apply()
+    }
+
+    private fun readLastPlayed(): Song? {
+        val raw = sessionPrefs.getString("song", null) ?: return null
+        return try {
+            val json = org.json.JSONObject(raw)
+            val song = Song(
+                id = json.getString("id"),
+                title = json.getString("title"),
+                artist = json.getString("artist"),
+                album = json.getString("album"),
+                duration = json.getLong("duration"),
+                path = json.getString("path"),
+                artworkUrl = json.optString("artworkUrl").takeIf { it.isNotBlank() }
+            )
+            song.takeIf { it.isStream() || File(it.path).exists() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Where a song restored at launch, but not loaded yet, should start. */
+    private fun restoredPositionMs(): Long =
+        if (musicPlayer.currentSongFlow.value == null) positionFlow.value else 0L
+
     private var consecutiveResolutionFailures = 0
 
     fun play(
         song: Song,
         playlist: List<Song>? = null,
         isAutoCrossfade: Boolean = false,
-        direction: Int? = null
+        direction: Int? = null,
+        startPositionMs: Long = 0L
     ) {
         val currentId = _currentSong.value?.id
         _currentSong.value?.let { prev ->
@@ -2220,7 +2315,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         if (!musicPlayer.isAudioSilencedForVideo()) {
                             if (resolved.isDirectPlayable()) {
                                 consecutiveResolutionFailures = 0
-                                musicPlayer.play(resolved, isAutoCrossfade)
+                                musicPlayer.play(resolved, isAutoCrossfade, startPositionMs)
                             } else {
                                 consecutiveResolutionFailures++
                                 if (consecutiveResolutionFailures <= 3) {
@@ -2238,12 +2333,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             if (!musicPlayer.isAudioSilencedForVideo()) {
-                musicPlayer.play(songToPlay, isAutoCrossfade)
+                musicPlayer.play(songToPlay, isAutoCrossfade, startPositionMs)
             }
         }
-        viewModelScope.launch {
-            songDao.saveLastPlayed(songToPlay)
-        }
+        saveLastPlayed(songToPlay)
         _isPlaying.value = true
         prefetchUpcoming(songToPlay)
     }
@@ -2344,23 +2437,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 MusicController.play(nextSong)
                 triggerScrollToCurrentSong()
             } else {
-                if (isAutoCrossfade && _playbackMode.value == PlaybackMode.QUEUE) {
-                    // Auto-advance reached end of sequential playlist with repeat off
-                    pause()
-                    seekTo(0)
+                val nextSong = if (_isShuffleOn.value && activeShuffledSongs.isNotEmpty()) {
+                    val reshuffled = currentPlaylist.shuffled().toMutableList()
+                    activeShuffledSongs = reshuffled
+                    shuffledSongs = reshuffled
+                    reshuffled.first()
                 } else {
-                    val nextSong = if (_isShuffleOn.value && activeShuffledSongs.isNotEmpty()) {
-                        val reshuffled = currentPlaylist.shuffled().toMutableList()
-                        activeShuffledSongs = reshuffled
-                        shuffledSongs = reshuffled
-                        reshuffled.first()
-                    } else {
-                        list[0]
-                    }
-                    play(nextSong, playlist = currentPlaylist, isAutoCrossfade = isAutoCrossfade, direction = 1)
-                    MusicController.play(nextSong)
-                    triggerScrollToCurrentSong()
+                    list[0]
                 }
+                play(nextSong, playlist = currentPlaylist, isAutoCrossfade = isAutoCrossfade, direction = 1)
+                MusicController.play(nextSong)
+                triggerScrollToCurrentSong()
             }
         }
     }
@@ -2567,9 +2654,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         musicPlayer.pause()
         _isPlaying.value = false
         MusicController.pause()
+        if (musicPlayer.currentSongFlow.value != null) savePlaybackPosition(positionFlow.value)
     }
 
     fun resumeMusic() {
+        val restored = currentSong.value
+        if (musicPlayer.currentSongFlow.value == null && restored != null) {
+            play(restored, startPositionMs = restoredPositionMs())
+            MusicController.play(restored)
+            return
+        }
         val wv = attachedVideoWebView?.get()
         if (wv != null && musicPlayer.isAudioSilencedForVideo()) {
             wv.post {
@@ -2589,7 +2683,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     if (musicPlayer.isPrepared() || musicPlayer.isAudioSilencedForVideo()) {
                         resumeMusic()
                     } else {
-                        play(it)
+                        play(it, startPositionMs = restoredPositionMs())
                     }
                 }
                 _isPlaying.value = true
@@ -2662,124 +2756,130 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val _deleteRequest = MutableStateFlow<DeleteRequest?>(null)
+    /** Set when Android needs the user's approval before a file can be deleted. */
+    val deleteRequest: StateFlow<DeleteRequest?> = _deleteRequest.asStateFlow()
+
     fun deleteSong(song: Song) {
         viewModelScope.launch(Dispatchers.IO) {
-            try {
-                // 1. Delete from Room database
-                songDao.delete(song)
-
-                // 2. Identify active playlist and position before removal
-                val isCurrentSong = _currentSong.value?.id == song.id
-                val activeList = if (_isShuffleOn.value) shuffledSongs else (_songs.value.ifEmpty { originalSongs })
-                val deletedIndex = if (isCurrentSong) activeList.indexOfFirst { it.id == song.id } else -1
-
-                // 3. Remove from in-memory playlists
-                originalSongs = originalSongs.filter { it.id != song.id }
-                activePlaylist = activePlaylist.filter { it.id != song.id }
-                shuffledSongs.removeAll { it.id == song.id }
-                activeShuffledSongs.removeAll { it.id == song.id }
-                _userQueue.value = _userQueue.value.filter { it.id != song.id }
-                com.aashik.music.service.CarPlaybackService.instance?.let { carService ->
-                    carService.songList = carService.songList.filter { it.id != song.id }
-                }
-
-                // 4. Handle active playback if deleted track was currently playing
-                if (isCurrentSong) {
-                    val remainingList = if (_isShuffleOn.value) shuffledSongs else (_songs.value.ifEmpty { originalSongs })
-                    val nextSong = when {
-                        remainingList.isEmpty() -> null
-                        deletedIndex in remainingList.indices -> remainingList[deletedIndex] // Advance to track filling this slot
-                        deletedIndex >= remainingList.size -> remainingList.last() // Wrap to new last track if deleted was last
-                        else -> remainingList.first()
-                    }
-
-                    withContext(Dispatchers.Main) {
-                        if (nextSong != null) {
-                            play(nextSong)
-                            MusicController.play(nextSong)
-                        } else {
-                            musicPlayer.stop()
-                            _currentSong.value = null
-                            _isPlaying.value = false
-                            MusicController.pause()
-                        }
-                    }
-                }
-
-                // 4. Update UI state flows
-                withContext(Dispatchers.Main) {
-                    applySearchFilter(_searchQuery.value)
-                    updateFolderList()
-                }
-
-                // 5. Hard-delete from Physical Storage (Filesystem & MediaStore)
-                val context = getApplication<Application>().applicationContext
-                val targetFile = File(song.path)
-
-                // Step A: Direct Physical Filesystem Hard-Deletion
-                try {
-                    if (targetFile.exists()) {
-                        val deleted = targetFile.delete()
-                        if (!deleted) {
-                            targetFile.setWritable(true)
-                            if (!targetFile.delete()) {
-                                try {
-                                    java.io.FileOutputStream(targetFile).use { /* zero out file */ }
-                                    targetFile.delete()
-                                } catch (_: Exception) {}
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    android.util.Log.w("MusicViewModel", "Filesystem hard delete failed: ${e.message}")
-                }
-
-                // Step B: Delete from Android MediaStore using precise ContentUris with item ID
-                try {
-                    val projection = arrayOf(MediaStore.Audio.Media._ID)
-                    val cursor = context.contentResolver.query(
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                        projection,
-                        "${MediaStore.Audio.Media.DATA} = ?",
-                        arrayOf(song.path),
-                        null
-                    )
-                    cursor?.use {
-                        if (it.moveToFirst()) {
-                            val id = it.getLong(it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
-                            val itemUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-                            context.contentResolver.delete(itemUri, null, null)
-                        }
-                    }
-                    // Secondary query-based cleanup
-                    context.contentResolver.delete(
-                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                        "${MediaStore.Audio.Media.DATA} = ?",
-                        arrayOf(song.path)
-                    )
-                } catch (e: Exception) {
-                    android.util.Log.w("MusicViewModel", "MediaStore deletion failed: ${e.message}")
-                }
-
-                // Step C: Trigger MediaScanner to prune stale OS index records so rescans don't resurrect the track
-                try {
-                    MediaScannerConnection.scanFile(context, arrayOf(song.path), null, null)
-                } catch (_: Exception) {}
-
-                // Step D: StreamDownloadManager cleanup (if this was a downloaded track)
-                try {
-                    StreamDownloadManager.onSongDeleted(context, song)
-                } catch (_: Exception) {}
-            } catch (e: Exception) {
-                e.printStackTrace()
+            if (song.isStream() || deleteSongFile(song)) {
+                removeDeletedSong(song)
+            } else {
+                requestDeleteApproval(song)
             }
+        }
+    }
+
+    fun onDeleteRequestResult(approved: Boolean) {
+        val request = _deleteRequest.value ?: return
+        _deleteRequest.value = null
+        if (!approved) return
+        viewModelScope.launch(Dispatchers.IO) {
+            // The system dialog already deleted the file; after a permission grant we delete it here
+            if (deleteSongFile(request.song)) removeDeletedSong(request.song) else notifyDeleteFailed(request.song)
+        }
+    }
+
+    private suspend fun requestDeleteApproval(song: Song) {
+        val app = getApplication<Application>()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val uri = findMediaStoreUri(song.path)
+            val sender = if (uri != null) {
+                runCatching { MediaStore.createDeleteRequest(app.contentResolver, listOf(uri)).intentSender }.getOrNull()
+            } else null
+            if (sender != null) _deleteRequest.value = DeleteRequest(song, sender) else notifyDeleteFailed(song)
+        } else {
+            val granted = ContextCompat.checkSelfPermission(app, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+            if (granted) notifyDeleteFailed(song) else _deleteRequest.value = DeleteRequest(song, null)
+        }
+    }
+
+    private suspend fun notifyDeleteFailed(song: Song) = withContext(Dispatchers.Main) {
+        android.widget.Toast.makeText(
+            getApplication(), "Couldn't delete \"${song.title}\" from storage", android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+
+    private fun findMediaStoreUri(path: String): android.net.Uri? = try {
+        getApplication<Application>().contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Audio.Media._ID),
+            "${MediaStore.Audio.Media.DATA} = ?",
+            arrayOf(path),
+            null
+        )?.use {
+            if (it.moveToFirst()) ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.getLong(0)) else null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Deletes the file and its MediaStore row. Returns whether the file is really gone. */
+    private fun deleteSongFile(song: Song): Boolean {
+        val app = getApplication<Application>()
+        val file = File(song.path)
+        try { file.delete() } catch (_: Exception) {}
+        try {
+            findMediaStoreUri(song.path)?.let { app.contentResolver.delete(it, null, null) }
+        } catch (e: Exception) {
+            Log.w(TAG, "MediaStore deletion failed: ${e.message}")
+        }
+        if (file.exists()) return false
+        // Prune stale OS index records so rescans don't resurrect the track
+        try { MediaScannerConnection.scanFile(app, arrayOf(song.path), null, null) } catch (_: Exception) {}
+        return true
+    }
+
+    private suspend fun removeDeletedSong(song: Song) {
+        try {
+            songDao.delete(song)
+            songDao.deleteByPath(song.path)
+            StreamDownloadManager.onSongDeleted(getApplication(), song)
+        } catch (e: Exception) {
+            Log.w(TAG, "Cleanup after delete failed: ${e.message}")
+        }
+
+        withContext(Dispatchers.Main) {
+            val isCurrentSong = _currentSong.value?.id == song.id
+            val queue = if (_isShuffleOn.value) activeShuffledSongs.toList() else activePlaylist
+            val deletedIndex = queue.indexOfFirst { it.id == song.id }
+
+            originalSongs = originalSongs.filter { it.id != song.id }
+            activePlaylist = activePlaylist.filter { it.id != song.id }
+            activeShuffledSongs = activeShuffledSongs.filter { it.id != song.id }.toMutableList()
+            shuffledSongs = activeShuffledSongs
+            _userQueue.value = _userQueue.value.filter { it.id != song.id }
+            _songs.value = _songs.value.filter { it.id != song.id }
+
+            val remaining = queue.filter { it.id != song.id }
+            if (isCurrentSong) {
+                // The song that filled the deleted slot, or the new last one
+                val nextSong = remaining.getOrNull(deletedIndex.coerceAtLeast(0)) ?: remaining.lastOrNull()
+                if (nextSong != null) {
+                    play(nextSong, playlist = activePlaylist)
+                    MusicController.play(nextSong)
+                } else {
+                    musicPlayer.stop()
+                    _currentSong.value = null
+                    _isPlaying.value = false
+                    MusicController.pause()
+                }
+            } else {
+                val currentId = _currentSong.value?.id
+                musicPlayer.setPlaylist(remaining, remaining.indexOfFirst { it.id == currentId }.coerceAtLeast(0))
+            }
+            updateFolderList()
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        musicPlayer.onCompletion = null
+        // A newer ViewModel may already have taken over; only detach our own hooks
+        if (musicPlayer.onCompletion === completionHandler) musicPlayer.onCompletion = null
+        com.aashik.music.service.NotificationPlaybackService.instance?.clearViewModel(this)
         sleepTimerJob?.cancel()
+        // The timer must still stop playback that carries on without a UI
+        musicPlayer.scheduleSleepPause(_sleepTimerRemainingSec.value)
         try {
             usbReceiver?.let { getApplication<Application>().unregisterReceiver(it) }
             usbReceiver = null

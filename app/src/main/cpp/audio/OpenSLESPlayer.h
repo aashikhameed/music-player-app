@@ -9,6 +9,7 @@
 #include <memory>
 #include <atomic>
 #include <functional>
+#include <mutex>
 
 namespace audio {
 
@@ -47,6 +48,7 @@ public:
 
 private:
     void destroyPlayer();
+    void enqueueNextBufferLocked(SLAndroidSimpleBufferQueueItf bq);
     static void bufferQueueCallbackStatic(SLAndroidSimpleBufferQueueItf bq, void* context);
 
     std::shared_ptr<RingBuffer> mRingBuffer;
@@ -73,6 +75,10 @@ private:
     static constexpr size_t NUM_QUEUE_BUFFERS = 2;
     uint8_t mQueueBuffers[NUM_QUEUE_BUFFERS][QUEUE_BUFFER_SIZE]{};
     size_t mCurrentBufferIndex = 0;
+
+    // The ring buffer allows one consumer at a time. The hardware callback only ever try_locks
+    // this, so it never blocks; primeQueue() tops the queue up if a callback was skipped.
+    std::mutex mConsumerMutex;
 };
 
 } // namespace audio

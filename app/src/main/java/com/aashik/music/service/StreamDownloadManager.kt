@@ -63,6 +63,7 @@ object StreamDownloadManager {
     private const val TAG = "StreamDownloadManager"
     private const val PREFS_NAME = "stream_downloads"
     private const val BUFFER_SIZE = 8192
+    private const val TAGGED_PREFIX = "tagged_"
     private val SANITIZE_FILENAME_REGEX = Regex("[^a-zA-Z0-9_-]")
 
     const val PREF_KEY_STORAGE_PRESET = "download_storage_preset"
@@ -582,8 +583,12 @@ object StreamDownloadManager {
                         output.flush()
                     }
                 }
+                val declaredBytes = conn.contentLengthLong
                 conn.disconnect()
 
+                if (declaredBytes > 0 && downloadedBytes < declaredBytes) {
+                    throw IllegalStateException("Download cut short ($downloadedBytes of $declaredBytes bytes)")
+                }
                 if (stageFile.length() < 20_000L) {
                     throw IllegalStateException("Downloaded stream is incomplete")
                 }
@@ -594,6 +599,7 @@ object StreamDownloadManager {
             } catch (e: Exception) {
                 Log.w(TAG, "Staged download or tagging failed: ${e.message}")
                 lastError = e.message
+                try { stageFile.delete() } catch (_: Exception) {}
             }
 
             if (stageSuccess && stageFile.exists()) {
@@ -766,16 +772,18 @@ object StreamDownloadManager {
         }
     }
 
+    /** Total size of the ID3v2 tag at the start of [bytes], or 0 if there is none. */
+    internal fun id3TagLength(bytes: ByteArray): Int {
+        if (bytes.size < 10 || bytes[0] != 'I'.code.toByte() || bytes[1] != 'D'.code.toByte() || bytes[2] != '3'.code.toByte()) return 0
+        var size = 0
+        for (i in 6..9) size = (size shl 7) or (bytes[i].toInt() and 0x7F)
+        return 10 + size
+    }
+
     private fun embedId3Tag(file: File, song: Song, artBytes: ByteArray) {
         try {
             val audioBytes = file.readBytes()
-            val offset = if (audioBytes.size >= 10 && audioBytes[0] == 'I'.code.toByte() && audioBytes[1] == 'D'.code.toByte() && audioBytes[2] == '3'.code.toByte()) {
-                val s0 = audioBytes[6].toInt() and 0x7F
-                val s1 = audioBytes[7].toInt() and 0x7F
-                val s2 = audioBytes[8].toInt() and 0x7F
-                val s3 = audioBytes[9].toInt() and 0x7F
-                10 + (s0 shl 21) or (s1 shl 14) or (s2 shl 7) or s3
-            } else 0
+            val offset = id3TagLength(audioBytes)
 
             val rawAudio = if (offset in 1 until audioBytes.size) {
                 audioBytes.copyOfRange(offset, audioBytes.size)
@@ -817,10 +825,18 @@ object StreamDownloadManager {
             header[8] = synchsafeSize[2]
             header[9] = synchsafeSize[3]
 
-            FileOutputStream(file).use { out ->
-                out.write(header)
-                out.write(allFrames)
-                out.write(rawAudio)
+            // Write beside the original and swap, so losing power mid-write can't destroy the song
+            val temp = File(file.parentFile, "${file.name}.tagtmp")
+            try {
+                FileOutputStream(temp).use { out ->
+                    out.write(header)
+                    out.write(allFrames)
+                    out.write(rawAudio)
+                    out.fd.sync()
+                }
+                if (!temp.renameTo(file)) Log.w(TAG, "Could not replace ${file.name} with tagged copy")
+            } finally {
+                temp.delete()
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed embedding ID3 tag: ${e.message}")
@@ -921,6 +937,7 @@ object StreamDownloadManager {
                 .putString("dl_online_$cleanId", localPath)
                 .putString("dl_download_$cleanId", localPath)
                 .putString("meta_$localPath", json.toString())
+                .putBoolean("$TAGGED_PREFIX$localPath", true) // tagged before it was published
                 .apply()
         } catch (_: Exception) {}
     }
@@ -929,8 +946,13 @@ object StreamDownloadManager {
         return pathToMetadata[path]?.streamUrl
     }
 
+    /**
+     * Tags older downloads that predate pre-publish tagging. Touches only files this app recorded
+     * as its own downloads (the folder may be the user's music library), and each file only once.
+     */
     fun retroTagExistingDownloads(context: Context) {
         try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val downloadDir = getDownloadsDir(context)
             if (!downloadDir.exists()) return
             val audioFiles = downloadDir.listFiles { f ->
@@ -938,20 +960,13 @@ object StreamDownloadManager {
             } ?: return
 
             for (audioFile in audioFiles) {
+                val path = audioFile.absolutePath
+                if (!prefs.contains("meta_$path") || prefs.getBoolean("$TAGGED_PREFIX$path", false)) continue
                 try {
                     val companion = File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.jpg")
                     val artBytes = if (companion.exists() && companion.length() > 0) {
                         try {
-                            val bmp = BitmapFactory.decodeFile(companion.absolutePath)
-                            if (bmp != null) {
-                                val jpegOut = java.io.ByteArrayOutputStream()
-                                bmp.compress(Bitmap.CompressFormat.JPEG, 85, jpegOut)
-                                val jpegBytes = jpegOut.toByteArray()
-                                try { FileOutputStream(companion).use { it.write(jpegBytes) } } catch (_: Exception) {}
-                                jpegBytes
-                            } else {
-                                companion.readBytes()
-                            }
+                            companion.readBytes()
                         } catch (_: Exception) { null }
                     } else null
 
@@ -959,6 +974,7 @@ object StreamDownloadManager {
                     val title = meta?.title?.takeIf { it.isNotBlank() } ?: audioFile.nameWithoutExtension
                     val artist = meta?.artist?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Unknown Artist"
                     val album = meta?.album?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: "Downloads"
+                    prefs.edit().putBoolean("$TAGGED_PREFIX$path", true).apply()
 
                     if (audioFile.extension.equals("m4a", ignoreCase = true)) {
                         val tagged = Mp4TagEditor.embedMetadata(audioFile, title, artist, album, artBytes, tempDir = context.cacheDir)
@@ -1159,6 +1175,7 @@ object StreamDownloadManager {
                 .remove("dl_$streamId")
                 .remove("dl_$localId")
                 .remove("meta_$localPath")
+                .remove("$TAGGED_PREFIX$localPath")
                 .apply()
         } catch (_: Exception) {}
 

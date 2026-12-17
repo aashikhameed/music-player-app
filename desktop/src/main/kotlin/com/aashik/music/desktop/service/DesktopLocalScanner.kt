@@ -105,7 +105,7 @@ object DesktopLocalScanner {
             } catch (_: Exception) {}
         }
 
-        foundSongs.sortedBy { it.title }
+        foundSongs.sortedBy { it.title.lowercase() }
     }
 
     private val IMAGE_EXT = listOf("jpg", "jpeg", "png", "webp")
