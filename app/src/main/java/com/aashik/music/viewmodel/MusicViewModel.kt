@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +60,8 @@ enum class LibraryTab {
 }
 
 private const val TAG = "MusicViewModel"
+/** Pref key prefix marking songs whose music video is unavailable (not embeddable, removed, wrong region). */
+private const val NO_VIDEO_PREFIX = "yt_novid_"
 private const val SESSION_SAVE_INTERVAL_MS = 15_000L
 
 /** A song whose file can only be removed after the user approves. Null sender = needs storage permission. */
@@ -144,6 +147,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }.getOrDefault(com.aashik.music.ui.mobile.glass.AppThemeMode.DARK)
     )
     val themeMode: StateFlow<com.aashik.music.ui.mobile.glass.AppThemeMode> = _themeMode.asStateFlow()
+    /** The mode the UI paints with: AUTO becomes LIGHT by day (06:00–18:00) or DARK by night, re-checked every minute. */
+    val resolvedThemeMode: StateFlow<com.aashik.music.ui.mobile.glass.AppThemeMode> =
+        kotlinx.coroutines.flow.combine(
+            _themeMode,
+            kotlinx.coroutines.flow.flow { while (true) { emit(Unit); kotlinx.coroutines.delay(60_000L) } }
+        ) { mode, _ ->
+            if (mode != com.aashik.music.ui.mobile.glass.AppThemeMode.AUTO) mode
+            else if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17)
+                com.aashik.music.ui.mobile.glass.AppThemeMode.LIGHT
+            else com.aashik.music.ui.mobile.glass.AppThemeMode.DARK
+        }.distinctUntilChanged().stateIn(
+            viewModelScope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), _themeMode.value
+        )
     private val _driveSide = MutableStateFlow(
         runCatching {
             com.aashik.music.model.DriveSide.valueOf(
@@ -333,11 +349,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // A torn-down video page can still fire a last "paused"/"ended" event; once detached it must not drive playback
+    private fun videoAttached() = attachedVideoWebView?.get() != null
+
     fun onVideoTelemetry(posMs: Long, durMs: Long) {
+        if (!videoAttached()) return
         musicPlayer.updateVideoPlaybackState(_isPlaying.value, posMs, durMs)
     }
 
     fun onVideoStateChange(isPlaying: Boolean) {
+        if (!videoAttached()) return
         _isPlaying.value = isPlaying
         musicPlayer.updateVideoPlaybackState(isPlaying, -1L, -1L)
         if (isPlaying) {
@@ -348,6 +369,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onVideoEnded() {
+        if (!videoAttached()) return
         viewModelScope.launch(Dispatchers.Main) {
             if (_playbackMode.value == PlaybackMode.REPEAT_ONE) {
                 _currentSong.value?.let { current ->
@@ -362,9 +384,19 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onVideoError(errorCode: Int) {
-        Log.w(TAG, "Video player error $errorCode: advancing to next track")
+        if (!videoAttached()) return
+        val song = _currentSong.value
+        Log.w(TAG, "Video player error $errorCode for ${song?.title}")
         viewModelScope.launch(Dispatchers.Main) {
-            playNextSong(isAutoCrossfade = false)
+            if (song == null || _currentSong.value?.id != song.id) return@launch
+            if (song.getVideoStreamId() != null) {
+                // A video-only track has nothing else to play
+                playNextSong(isAutoCrossfade = false)
+            } else {
+                // Not embeddable / unavailable: remember it and carry on with the song's own audio
+                appPrefs.edit().putBoolean(NO_VIDEO_PREFIX + song.id, true).apply()
+                _currentVideoId.value = null
+            }
         }
     }
 
@@ -575,6 +607,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        viewModelScope.launch {
+            // Keep the legacy dark flag following the mode actually shown (matters for AUTO)
+            resolvedThemeMode.collect { themePref.setDarkMode(it != com.aashik.music.ui.mobile.glass.AppThemeMode.LIGHT) }
+        }
         viewModelScope.launch {
             themePref.isDarkMode.collect {
                 _isDarkTheme.value = it
@@ -1462,7 +1498,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val target = if (_currentSong.value?.id == song.id) (_currentSong.value ?: song) else song
         StreamDownloadManager.downloadSong(app, target, songDao, forceRedownload = force) { downloadedSong ->
             viewModelScope.launch(Dispatchers.Main) {
-                if (originalSongs.none { it.id == downloadedSong.id }) {
+                if (originalSongs.none { it.id == downloadedSong.id || it.path == downloadedSong.path }) {
                     originalSongs = (originalSongs + downloadedSong).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
                     _songs.value = originalSongs
                     updateFolderList()
@@ -1546,7 +1582,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (songToDownload != null) {
                 StreamDownloadManager.downloadSong(app, songToDownload, songDao, forceRedownload = true) { downloadedSong ->
                     viewModelScope.launch(Dispatchers.Main) {
-                        if (originalSongs.none { it.id == downloadedSong.id }) {
+                        if (originalSongs.none { it.id == downloadedSong.id || it.path == downloadedSong.path }) {
                             originalSongs = (originalSongs + downloadedSong).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
                             _songs.value = originalSongs
                             updateFolderList()
@@ -1801,7 +1837,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        if (song.isLocalVideo()) {
+        // Music videos are for streams, and only when the setting is on: no lookups (or cache entries) otherwise
+        if (song.isLocalVideo() || !song.isStream() || !_playVideoForStreams.value ||
+            appPrefs.getBoolean(NO_VIDEO_PREFIX + song.id, false)
+        ) {
             _currentVideoId.value = null
             return
         }
@@ -1816,6 +1855,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Never keep the previous track's video while this one is looked up (or if none is found)
+        _currentVideoId.value = null
         videoResolverJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 Log.d(TAG, "Resolving video for ${song.title} - ${song.artist}")
@@ -1944,41 +1985,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _playVideoForStreams.value = enabled
         appPrefs.edit().putBoolean("play_video_for_streams", enabled).apply()
         val current = _currentSong.value
-        val currentPos = positionFlow.value
-        val currentlyPlaying = _isPlaying.value
 
         if (enabled) {
             if (_currentVideoId.value.isNullOrBlank()) {
                 resolveVideoForSong(current)
             }
         } else {
+            // The player resumes the song's own audio from the video's position; restarting it here would play it twice
             musicPlayer.setAudioSilencedForVideo(false)
-            if (current != null) {
-                if (current.isStream() && !current.isDirectPlayable()) {
-                    viewModelScope.launch(Dispatchers.IO) {
-                        val resolved = OnlineStreamRepository.resolvePlayableSong(current)
-                        withContext(Dispatchers.Main) {
-                            if (_currentSong.value?.id == current.id) {
-                                musicPlayer.play(resolved, isAutoCrossfade = false)
-                                if (currentPos > 0) {
-                                    musicPlayer.seekTo(currentPos)
-                                }
-                                if (!currentlyPlaying) {
-                                    musicPlayer.pause()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    musicPlayer.play(current, isAutoCrossfade = false)
-                    if (currentPos > 0) {
-                        musicPlayer.seekTo(currentPos)
-                    }
-                    if (!currentlyPlaying) {
-                        musicPlayer.pause()
-                    }
-                }
-            }
         }
     }
 
@@ -2011,7 +2025,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Publishes a freshly loaded library without disturbing a different playlist that is playing. */
-    private fun applyLibrary(library: List<Song>) {
+    private fun applyLibrary(rawLibrary: List<Song>) {
+        val library = rawLibrary.distinctBy { it.path }
         val playing = musicPlayer.currentSongFlow.value
         val wasPlayingLibrary = activePlaylist === originalSongs
         originalSongs = library

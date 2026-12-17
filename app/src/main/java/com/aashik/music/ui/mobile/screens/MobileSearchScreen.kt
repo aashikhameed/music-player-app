@@ -115,7 +115,7 @@ fun MobileSearchScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 175.dp)
     ) {
         // ─── LARGE TITLE 'SEARCH' ──────────────────────────────────────────────
         item {

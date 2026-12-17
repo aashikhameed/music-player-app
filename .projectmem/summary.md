@@ -1,6 +1,6 @@
 # projectmem - music-player-app
 
-_Last updated: 2026-11-29_
+_Last updated: 2026-12-17_
 
 ## Project purpose
 Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL ES native audio engine</b> for flawless 60 FPS playback on low-memory ARM Cortex / Mali GPU automotive hardware.
@@ -42,17 +42,17 @@ Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL E
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarSidebar.kt`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarNowPlaying.kt`
 - `app/src/main/java/com/aashik/music/ui/mobile/glass/MobileGlassNowPlaying.kt`
-- `wear/src/main/java/com/aashik/music/wear/presentation/player/WearNowPlayingScreen.kt`
-- `wear/build.gradle.kts`
 - `wear/src/main/java/com/aashik/music/wear/presentation/search/WearSearchScreen.kt`
+- `wear/build.gradle.kts`
+- `wear/src/main/java/com/aashik/music/wear/presentation/player/WearNowPlayingScreen.kt`
 - `wear/src/main/java/com/aashik/music/wear/online/WearOnlineRepository.kt`
 - `app/src/main/java/com/aashik/music/ui/AlbumArtImage.kt`
-- `app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png`
-- `app/src/main/java/com/aashik/music/ui/mobile/glass/MobileGlassSearchBar.kt`
-- `app/src/main/res/mipmap-hdpi/ic_launcher_round.png`
+- `app/src/main/res/mipmap-xhdpi/ic_launcher.png`
 - `app/src/main/res/mipmap-mdpi/ic_launcher_round.png`
+- `app/src/main/res/mipmap-mdpi/ic_launcher.png`
 - `app/src/main/res/mipmap-xxhdpi/ic_launcher.png`
-- `app/src/main/res/mipmap-hdpi/ic_launcher.png`
+- `app/src/main/java/com/aashik/music/ui/mobile/screens/MobileArtistScreen.kt`
+- `app/src/main/java/com/aashik/music/MainActivity.kt`
 
 ## Open questions
 - None logged yet.

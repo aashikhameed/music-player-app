@@ -66,7 +66,7 @@ fun MobileMusicScreen(
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 150.dp) // Room for floating dock & nav bar
+            contentPadding = PaddingValues(bottom = 175.dp) // Room for floating dock & nav bar
         ) {
         // ─── TOP LARGE TITLE & SETTINGS ICON ───────────────────────────────────
         item {
@@ -86,7 +86,7 @@ fun MobileMusicScreen(
                         letterSpacing = (-0.5).sp
                     )
                     Text(
-                        text = if (songs.isNotEmpty()) "${songs.size} local songs available" else "No local songs",
+                        text = if (songs.isNotEmpty()) (if (songs.size == 1) "1 local song available" else "${songs.size} local songs available") else "No local songs",
                         color = MobileTheme.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Normal

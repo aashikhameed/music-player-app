@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -147,6 +148,7 @@ fun MobileSettingsScreen(
                                 AppThemeMode.LIGHT -> "Light contrast"
                                 AppThemeMode.DARK -> "Dark AMOLED"
                                 AppThemeMode.ALBUM_ART -> "Follows album art colour"
+                                AppThemeMode.AUTO -> "Light 06:00–18:00, dark at night"
                             },
                             color = MobileTheme.textSecondary,
                             fontSize = 11.sp
@@ -159,7 +161,8 @@ fun MobileSettingsScreen(
                             listOf(
                                 Triple(AppThemeMode.LIGHT, Icons.Rounded.LightMode, Color(0xFFFFD54F)),
                                 Triple(AppThemeMode.DARK, Icons.Rounded.DarkMode, Color(0xFF7986CB)),
-                                Triple(AppThemeMode.ALBUM_ART, Icons.Rounded.Palette, Color(0xFFEC4899))
+                                Triple(AppThemeMode.ALBUM_ART, Icons.Rounded.Palette, Color(0xFFEC4899)),
+                                Triple(AppThemeMode.AUTO, Icons.Rounded.Schedule, Color(0xFF4DB6AC))
                             ).forEach { (mode, icon, tone) ->
                                 val selected = themeMode == mode
                                 LiquidButton(

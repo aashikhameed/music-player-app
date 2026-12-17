@@ -57,7 +57,7 @@ fun MobileArtistScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 175.dp)
     ) {
         // ─── 360pt FULL-BLEED HERO PORTRAIT HEADER ─────────────────────────────
         item {

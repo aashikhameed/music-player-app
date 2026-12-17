@@ -313,7 +313,7 @@ fun MobileLibraryStorageSettingsCard(viewModel: MusicViewModel, backdrop: Backdr
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RowLabel(
                 "Deep Rescan",
-                refetchStatus ?: "${songs.size} songs • ${folders.size} folders (internal + USB)",
+                refetchStatus ?: "${songs.size} ${if (songs.size == 1) "song" else "songs"} • ${folders.size} ${if (folders.size == 1) "folder" else "folders"} (internal + USB)",
                 Modifier.weight(1f).padding(end = 12.dp)
             )
             ActionButton(if (isRefetching) "Scanning…" else "Refetch", backdrop, enabled = !isRefetching) {

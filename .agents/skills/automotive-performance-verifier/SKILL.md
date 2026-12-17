@@ -54,7 +54,7 @@ bash .agents/skills/automotive-performance-verifier/scripts/verify_release.sh
 
 4. **Gate 4: Binary Inspection (`app-release.apk`)**
    - APK size strictly under 4.0 MB.
-   - Single ABI architecture: `lib/arm64-v8a/` only (no x86, x86_64, or armeabi-v7a bloat).
+   - ARM ABIs only: `lib/arm64-v8a/`, plus `lib/armeabi-v7a/` for Android TV and 32-bit headunits (no x86 or x86_64). APK must stay at or under 6 MB.
    - Native library `libaudio-player.so` packaged and verified.
 
 ---

@@ -44,7 +44,7 @@ fun MobileBrowseListScreen(
                 Text("Nothing here yet", color = MobileTheme.textTertiary, fontSize = 15.sp)
             }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 175.dp)) {
                 itemsIndexed(items, key = { i, it -> "${it.key}#$i" }) { _, item ->
                     Row(
                         modifier = Modifier.fillMaxWidth().height(64.dp)

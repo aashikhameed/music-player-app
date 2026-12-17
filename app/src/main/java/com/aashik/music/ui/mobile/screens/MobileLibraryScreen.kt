@@ -72,7 +72,7 @@ fun MobileLibraryScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 175.dp)
     ) {
         // ─── TOP LARGE TITLE & EDIT ACTION ──────────────────────────────────────
         item {

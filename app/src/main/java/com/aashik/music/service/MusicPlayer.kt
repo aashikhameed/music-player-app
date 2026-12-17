@@ -424,9 +424,9 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
     private var resolveFailures = 0
 
     /** Plays [song], first looking up a playable URL if it is an online track without a direct link. */
-    private fun playResolving(song: Song, isAutoCrossfade: Boolean) {
+    private fun playResolving(song: Song, isAutoCrossfade: Boolean, startPositionMs: Long = 0L) {
         if (song.isDirectPlayable() || isAudioSilencedForVideo) {
-            play(song, isAutoCrossfade)
+            play(song, isAutoCrossfade, startPositionMs)
             return
         }
         playJob?.cancel()
@@ -449,7 +449,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
                 if (pendingResolve !== song) return@withContext
                 if (resolved.isDirectPlayable()) {
                     resolveFailures = 0
-                    play(resolved, isAutoCrossfade)
+                    play(resolved, isAutoCrossfade, startPositionMs)
                 } else if (++resolveFailures < MAX_RESOLVE_FAILURES) {
                     playNext()
                 } else {
@@ -609,12 +609,11 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
                                 seekTo(pos)
                             }
                         } catch (e: Exception) {
-                            play(song)
-                            if (pos > 0L) seekTo(pos)
+                            playResolving(song, false, pos)
                         }
                     } else {
-                        play(song)
-                        if (pos > 0L) seekTo(pos)
+                        // May be a video-only track: look its audio up instead of feeding it a watch-page URL
+                        playResolving(song, false, pos)
                     }
                 } else {
                     nativeBridge.setVolume(1.0f)

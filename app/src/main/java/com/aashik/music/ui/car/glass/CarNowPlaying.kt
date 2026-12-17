@@ -89,6 +89,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -143,6 +144,9 @@ import kotlinx.coroutines.launch
 private val FavoriteRed = Color(0xFFFF375F)
 private val DownloadedGreen = Color(0xFF30D158)
 private val VideoScrim = Color(0x8C000000)
+/** Flat dark pill behind the time on the artwork, so it reads on any cover. */
+private val TimePillFill = Color(0x99000000)
+private val TimePillShape = RoundedCornerShape(12.dp)
 private val WashScrim = Color(0x8C000000)
 private val OrbitMax = 620.dp
 private val TabularDigits = TextStyle(fontFeatureSettings = "tnum")
@@ -247,13 +251,9 @@ internal fun CarNowPlaying(
         ) {
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp)) {
                 if (isVideoActive) {
+                    VideoTopBar(viewModel = viewModel, song = song, onClose = onClose, onSongActions = onSongActions)
                     Spacer(Modifier.weight(1f))
-                    VideoControlDeck(
-                        viewModel = viewModel,
-                        song = song,
-                        backdrop = backdrop,
-                        onSongActions = onSongActions
-                    )
+                    VideoControlDeck(viewModel = viewModel, song = song, backdrop = backdrop)
                     Spacer(Modifier.height(16.dp))
                 } else {
                     NowPlayingBody(
@@ -309,6 +309,7 @@ private fun NowPlayingBody(
                 Icons.Rounded.ArrowBackIosNew, "Close Now Playing", onClick = onClose,
                 size = HudBarHeight, glyph = 24.dp, modifier = Modifier.align(Alignment.CenterStart).offset(x = -(HudBarHeight - 24.dp) / 2)
             )
+            HudRadioButton(viewModel, Modifier.align(Alignment.CenterStart).padding(start = HudBarHeight - 10.dp))
             CarClock(fontSize = 20f, modifier = Modifier.align(Alignment.Center))
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (song != null) DownloadButton(viewModel, song, size = HudBarHeight, glyph = 26.dp, filled = false)
@@ -337,7 +338,7 @@ private fun NowPlayingBody(
 /** Soft wash of the cover's colours, only in the Artwork theme. One 4×4 bitmap stretched: cheap on the GPU. */
 @Composable
 private fun ArtworkWash(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
-    val themeMode by viewModel.themeMode.collectAsState()
+    val themeMode by viewModel.resolvedThemeMode.collectAsState()
     if (themeMode != AppThemeMode.ALBUM_ART || albumArt == null) return
     val wash = remember(albumArt) {
         // Halve repeatedly so every source pixel counts; one big jump would sample only a few
@@ -349,6 +350,41 @@ private fun ArtworkWash(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
     Box(Modifier.fillMaxSize().background(WashScrim))
 }
 
+/** Radio from this song, in the top bar. */
+@Composable
+private fun HudRadioButton(viewModel: MusicViewModel, modifier: Modifier = Modifier) {
+    val radioName by viewModel.activeRadioStationName.collectAsState()
+    val radioLoading by viewModel.isRadioLoading.collectAsState()
+    val radio = radioName != null
+    CarIconButton(
+        Icons.Rounded.Radio, "Radio from this song", onClick = { viewModel.startRadioForCurrentSong() },
+        modifier = modifier, size = HudBarHeight, glyph = 26.dp, filled = radio, loading = radioLoading,
+        tint = if (radio) MobileTheme.accent else MobileTheme.text.copy(alpha = 0.6f)
+    )
+}
+
+/** Shuffle (left of the transport) or repeat-one (right of it). */
+@Composable
+private fun HudModeButton(viewModel: MusicViewModel, shuffleButton: Boolean, keys: HudKeys) {
+    val mode by viewModel.playbackMode.collectAsState()
+    val on = mode == if (shuffleButton) PlaybackMode.SHUFFLE else PlaybackMode.REPEAT_ONE
+    val icon = when {
+        shuffleButton -> Icons.Rounded.Shuffle
+        on -> Icons.Rounded.RepeatOne
+        else -> Icons.Rounded.Repeat
+    }
+    val name = if (shuffleButton) "Shuffle" else "Repeat one"
+    CarIconButton(
+        icon, if (on) "$name on" else "$name off",
+        onClick = {
+            val target = if (shuffleButton) PlaybackMode.SHUFFLE else PlaybackMode.REPEAT_ONE
+            viewModel.setPlaybackMode(if (on) PlaybackMode.QUEUE else target)
+        },
+        size = keys.action, glyph = keys.actionGlyph, filled = on,
+        tint = if (on) MobileTheme.accent else MobileTheme.text.copy(alpha = 0.6f)
+    )
+}
+
 /** Lyrics / Queue toggle: a plain glyph, on a soft disc while its panel is open. */
 @Composable
 private fun PaneToggle(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
@@ -358,7 +394,7 @@ private fun PaneToggle(icon: ImageVector, label: String, selected: Boolean, onCl
     )
 }
 
-/** Orbit layout: artwork in its seek ring on the left; title, time, transport and actions on the right. */
+/** Orbit layout: two rows — artwork in its seek ring beside the title, then the transport. */
 @Composable
 private fun Player(
     viewModel: MusicViewModel,
@@ -373,33 +409,24 @@ private fun Player(
     BoxWithConstraints(modifier) {
         val compact = maxHeight < 440.dp
         val keys = if (compact) HudKeysCompact else HudKeysFull
-        // Room above and below the dial so it never meets the top bar or the screen edge
-        val ring = minOf(maxHeight - if (compact) 8.dp else 24.dp, maxWidth * 0.44f, OrbitMax)
-        val g = if (compact) OrbitCompact else OrbitFull
-        // The column spans the track square: info top on its top edge, controls bottom on its bottom edge
-        val square = ring - (g.tickLong + g.gap) * 2
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            OrbitRing(viewModel, song, albumArt, isPlaying, scrub, compact, Modifier.size(ring))
-            // Centred between the dial and the right gutter, so both side gaps match
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Column(
-                    Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = square),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    // Three groups, two equal gaps: who's playing · where in the song · what to do
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        HudEyebrow(viewModel, compact, Modifier.padding(bottom = if (compact) 6.dp else 10.dp))
-                        SongInfo(song, compact, Modifier.fillMaxWidth())
-                    }
-                    OrbitTime(viewModel, song, scrub, compact)
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        HudTransport(viewModel, isPlaying, keys)
-                        Spacer(Modifier.height(if (compact) 4.dp else 12.dp))
-                        HudActions(viewModel, song, onSongActions, keys, compact)
-                    }
+        // Two rows: dial + title/artist on top, transport underneath. Ring takes what the transport leaves.
+        val ring = minOf(maxHeight - keys.play - if (compact) 36.dp else 56.dp, maxWidth * 0.44f, OrbitMax)
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OrbitRing(viewModel, song, albumArt, isPlaying, scrub, compact, Modifier.size(ring))
+                // Centred between the dial and the right gutter, so both side gaps match
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    // Full-size type even on the headunit: the top row has the whole right half for it
+                    SongInfo(song, false, Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 12.dp))
                 }
             }
+            // Shuffle and repeat fill the space either side of the transport, centred in their halves
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { HudModeButton(viewModel, true, keys) }
+                HudTransport(viewModel, isPlaying, keys)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { HudModeButton(viewModel, false, keys) }
+            }
+            Spacer(Modifier.height(if (compact) 14.dp else 24.dp))
         }
     }
 }
@@ -548,6 +575,13 @@ private fun OrbitRing(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(g.artInset), contentAlignment = Alignment.Center) {
             HeroArt(viewModel, song, albumArt, isPlaying, Modifier.size(maxWidth), shape = g.artShape)
+            Box(Modifier.size(maxWidth), contentAlignment = Alignment.BottomEnd) {
+                OrbitTime(
+                    viewModel, song, scrub, compact,
+                    Modifier.padding(if (compact) 8.dp else 12.dp).background(TimePillFill, TimePillShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
@@ -565,7 +599,7 @@ private fun trackFraction(p: Offset, points: Array<Offset>): Float {
 
 /** Elapsed / total in fixed-width digits; follows the knob while the ring is dragged. Leaf: reads position. */
 @Composable
-private fun OrbitTime(viewModel: MusicViewModel, song: Song?, scrub: MutableState<Float?>, compact: Boolean) {
+private fun OrbitTime(viewModel: MusicViewModel, song: Song?, scrub: MutableState<Float?>, compact: Boolean, modifier: Modifier = Modifier) {
     val positionMs by viewModel.positionFlow.collectAsState()
     val durationMs by viewModel.durationFlow.collectAsState()
     // The player holds a 1 ms placeholder until a track is prepared; fall back to the song's own length
@@ -576,43 +610,26 @@ private fun OrbitTime(viewModel: MusicViewModel, song: Song?, scrub: MutableStat
         durationMs > 1L -> positionMs
         else -> 0L
     }
-    Row {
+    Row(modifier) {
         Text(
             if (total > 0L) carFormatTime(shown) else "LIVE",
             color = if (s != null) MobileTheme.accent else MobileTheme.text,
-            fontSize = if (compact) 24.sp else 32.sp,
+            fontSize = if (compact) 18.sp else 22.sp,
             fontWeight = FontWeight.SemiBold,
             style = TabularDigits,
             modifier = Modifier.alignByBaseline()
         )
         if (total > 0L) {
             Text(
-                "  /  " + carFormatTime(total),
-                color = MobileTheme.text.copy(alpha = 0.55f),
-                fontSize = if (compact) 16.sp else 20.sp,
+                " / " + carFormatTime(total),
+                color = MobileTheme.text.copy(alpha = 0.65f),
+                fontSize = if (compact) 12.sp else 14.sp,
                 fontWeight = FontWeight.Medium,
                 style = TabularDigits,
                 modifier = Modifier.alignByBaseline()
             )
         }
     }
-}
-
-/** Small spaced caps label above the title: what is playing from. */
-@Composable
-private fun HudEyebrow(viewModel: MusicViewModel, compact: Boolean, modifier: Modifier = Modifier) {
-    // Only says something when there's something to say: the radio station playing
-    val radioName = viewModel.activeRadioStationName.collectAsState().value ?: return
-    Text(
-        "RADIO  ·  ${radioName.uppercase()}",
-        color = MobileTheme.accent,
-        fontSize = if (compact) 12.sp else 14.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 2.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier
-    )
 }
 
 /** Title, artist and album. */
@@ -674,61 +691,6 @@ private fun HudTransport(viewModel: MusicViewModel, isPlaying: Boolean, keys: Hu
         )
         CarIconButton(Icons.Rounded.FastForward, "Next", onClick = { viewModel.playNextSong() }, size = keys.skip, glyph = keys.skip * 0.66f)
         CarIconButton(Icons.Rounded.Forward10, "Forward 10 seconds", onClick = { viewModel.skipForward10s() }, size = keys.seek, glyph = keys.seek * 0.6f, tint = dim)
-    }
-}
-
-/** Shuffle · repeat · radio · favourite · ⋯ */
-@Composable
-private fun HudActions(viewModel: MusicViewModel, song: Song?, onSongActions: (Song) -> Unit, keys: HudKeys, compact: Boolean) {
-    val mode by viewModel.playbackMode.collectAsState()
-    val favoritePaths by viewModel.favoritePaths.collectAsState()
-    val radioName by viewModel.activeRadioStationName.collectAsState()
-    val radioLoading by viewModel.isRadioLoading.collectAsState()
-    val isFavorite = song?.path?.let { favoritePaths.contains(it) } == true
-    val heartScale = rememberHeartScale(isFavorite)
-    val size = keys.action
-    val glyph = keys.actionGlyph
-    val idle = MobileTheme.text.copy(alpha = 0.6f)
-    // One action per transport key, centred under it
-    val slots = keys.slots
-    Row(horizontalArrangement = Arrangement.spacedBy(keys.gap), verticalAlignment = Alignment.CenterVertically) {
-
-        val shuffle = mode == PlaybackMode.SHUFFLE
-        Box(Modifier.width(slots[0]), contentAlignment = Alignment.Center) {
-            CarIconButton(
-                Icons.Rounded.Shuffle, if (shuffle) "Shuffle on" else "Shuffle off",
-                onClick = { viewModel.setPlaybackMode(if (shuffle) PlaybackMode.QUEUE else PlaybackMode.SHUFFLE) },
-                size = size, glyph = glyph, filled = shuffle, tint = if (shuffle) MobileTheme.accent else idle
-            )
-        }
-        val repeat = mode == PlaybackMode.REPEAT_ONE
-        Box(Modifier.width(slots[1]), contentAlignment = Alignment.Center) {
-            CarIconButton(
-                if (repeat) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, if (repeat) "Repeat one on" else "Repeat off",
-                onClick = { viewModel.setPlaybackMode(if (repeat) PlaybackMode.QUEUE else PlaybackMode.REPEAT_ONE) },
-                size = size, glyph = glyph, filled = repeat, tint = if (repeat) MobileTheme.accent else idle
-            )
-        }
-        val radio = radioName != null
-        Box(Modifier.width(slots[2]), contentAlignment = Alignment.Center) {
-            CarIconButton(
-                Icons.Rounded.Radio, "Radio from this song",
-                onClick = { viewModel.startRadioForCurrentSong() },
-                size = size, glyph = glyph, filled = radio, loading = radioLoading, tint = if (radio) MobileTheme.accent else idle
-            )
-        }
-        Box(Modifier.width(slots[3]), contentAlignment = Alignment.Center) {
-            CarIconButton(
-                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                if (isFavorite) "Remove from favorites" else "Add to favorites",
-                onClick = { song?.let { viewModel.toggleFavorite(it.path) } },
-                size = size, glyph = glyph, tint = if (isFavorite) FavoriteRed else idle,
-                modifier = Modifier.graphicsLayer { scaleX = heartScale.value; scaleY = heartScale.value }
-            )
-        }
-        Box(Modifier.width(slots[4]), contentAlignment = Alignment.Center) {
-            CarIconButton(Icons.Rounded.MoreHoriz, "More actions", onClick = { song?.let(onSongActions) }, size = size, glyph = glyph, tint = idle)
-        }
     }
 }
 
@@ -1202,6 +1164,8 @@ private class TransportSizes(
 )
 
 private val DeckTransport = TransportSizes(84.dp, 48.dp, 24.dp, 56.dp, 38.dp, 48.dp, 26.dp, 76.dp, 42.dp, true)
+/** Video mode: slimmer, so more of the picture stays clear. */
+private val VideoTransport = TransportSizes(68.dp, 44.dp, 22.dp, 52.dp, 34.dp, 44.dp, 24.dp, 64.dp, 36.dp, true)
 
 private fun modeLook(mode: PlaybackMode): Triple<ImageVector, String, Boolean> = when (mode) {
     PlaybackMode.SHUFFLE -> Triple(Icons.Rounded.Shuffle, "Shuffle on", true)
@@ -1211,10 +1175,9 @@ private fun modeLook(mode: PlaybackMode): Triple<ImageVector, String, Boolean> =
 
 /** Video-mode transport. */
 @Composable
-private fun TransportRow(viewModel: MusicViewModel, isPlaying: Boolean) {
+private fun TransportRow(viewModel: MusicViewModel, isPlaying: Boolean, s: TransportSizes = DeckTransport) {
     val mode by viewModel.playbackMode.collectAsState()
     val (modeIcon, modeLabel, modeActive) = modeLook(mode)
-    val s = DeckTransport
     Row(
         Modifier.fillMaxWidth().height(s.height),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1314,24 +1277,61 @@ private val LyricOrigin = TransformOrigin(0f, 0.5f)
 
 // ─── Video mode controls ─────────────────────────────────────────────────────
 
+/**
+ * Video mode, top: back, title and artist, clock, then favourite / download / audio-only / queue / more.
+ * Sits straight on the dimmed picture (no panel), so nothing but the glyphs covers the video.
+ */
 @Composable
-private fun VideoControlDeck(viewModel: MusicViewModel, song: Song?, backdrop: Backdrop, onSongActions: (Song) -> Unit) {
+private fun VideoTopBar(viewModel: MusicViewModel, song: Song?, onClose: () -> Unit, onSongActions: (Song) -> Unit) {
+    val favoritePaths by viewModel.favoritePaths.collectAsState()
+    val isFavorite = song?.path?.let { favoritePaths.contains(it) } == true
+    val heartScale = rememberHeartScale(isFavorite)
+    Row(Modifier.fillMaxWidth().height(HudBarHeight), verticalAlignment = Alignment.CenterVertically) {
+        CarIconButton(
+            Icons.Rounded.ArrowBackIosNew, "Close Now Playing", onClick = onClose,
+            size = HudBarHeight, glyph = 24.dp, modifier = Modifier.offset(x = -(HudBarHeight - 24.dp) / 2)
+        )
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(song?.title.orEmpty(), color = MobileTheme.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song?.artist.orEmpty(), color = MobileTheme.textSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        CarClock(fontSize = 20f)
+        Spacer(Modifier.width(8.dp))
+        if (song != null) {
+            CarIconButton(
+                if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                if (isFavorite) "Remove from favorites" else "Add to favorites",
+                onClick = { viewModel.toggleFavorite(song.path) },
+                tint = if (isFavorite) FavoriteRed else MobileTheme.text,
+                size = HudBarHeight, glyph = 26.dp, filled = false,
+                modifier = Modifier.graphicsLayer { scaleX = heartScale.value; scaleY = heartScale.value }
+            )
+            DownloadButton(viewModel, song, size = HudBarHeight, glyph = 26.dp, filled = false)
+        }
+        CarIconButton(
+            Icons.Rounded.Headphones, "Audio only", onClick = { viewModel.setPlayVideoForStreams(false) },
+            size = HudBarHeight, glyph = 26.dp, filled = false
+        )
+        CarIconButton(
+            Icons.AutoMirrored.Rounded.QueueMusic, "Queue", onClick = { viewModel.toggleQueue() },
+            size = HudBarHeight, glyph = 26.dp, filled = false
+        )
+        if (song != null) {
+            CarIconButton(Icons.Rounded.MoreHoriz, "More actions", onClick = { onSongActions(song) }, size = HudBarHeight, glyph = 26.dp, filled = false)
+        }
+    }
+}
+
+/** Video mode, bottom: the seek line with times, then the transport and Start radio. No panel behind it. */
+@Composable
+private fun VideoControlDeck(viewModel: MusicViewModel, song: Song?, backdrop: Backdrop) {
     val isPlaying by viewModel.isPlaying.collectAsState()
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MobileTheme.panel.copy(alpha = 0.88f), CarSheetShape)
-            .padding(horizontal = 24.dp, vertical = 12.dp)
-    ) {
-        TitleRow(viewModel, song, onSongActions)
-        Spacer(Modifier.height(4.dp))
+    Column(Modifier.fillMaxWidth()) {
         SeekSlider(viewModel, song, backdrop)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { TransportRow(viewModel, isPlaying) }
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { TransportRow(viewModel, isPlaying, VideoTransport) }
             Spacer(Modifier.width(16.dp))
-            CarIconButton(Icons.Rounded.Podcasts, "Start radio", onClick = { viewModel.startRadioForCurrentSong() }, filled = true, glyph = 24.dp)
-            Spacer(Modifier.width(8.dp))
-            CarIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", onClick = { viewModel.toggleQueue() }, filled = true, glyph = 24.dp)
+            CarIconButton(Icons.Rounded.Podcasts, "Start radio", onClick = { viewModel.startRadioForCurrentSong() }, filled = false, glyph = 24.dp)
         }
     }
 }

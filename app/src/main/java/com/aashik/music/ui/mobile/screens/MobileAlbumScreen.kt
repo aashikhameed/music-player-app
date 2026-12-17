@@ -55,7 +55,7 @@ fun MobileAlbumScreen(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 140.dp)
+        contentPadding = PaddingValues(bottom = 175.dp)
     ) {
         // Safe area + room for the floating glass toolbar (drawn by MobileGlassMusicApp)
         item { Spacer(Modifier.statusBarsPadding().height(MobileToolbarHeight)) }

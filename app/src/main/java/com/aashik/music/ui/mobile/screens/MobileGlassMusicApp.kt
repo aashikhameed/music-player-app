@@ -93,7 +93,7 @@ fun MobileGlassMusicApp(
     val isEqualizerOpen by viewModel.isEqualizerOpen.collectAsState()
     val isDriveModeOpen by viewModel.isDriveModeOpen.collectAsState()
     // ─── THEME: Light / Dark / Album Art ──────────────────────────────────────────
-    val themeMode by viewModel.themeMode.collectAsState()
+    val themeMode by viewModel.resolvedThemeMode.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
     var artColor by remember { mutableStateOf<Color?>(null) }
     var thumbArt by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
@@ -124,6 +124,7 @@ fun MobileGlassMusicApp(
             AppThemeMode.LIGHT -> MobilePalettes.Light
             AppThemeMode.DARK -> MobilePalettes.Dark
             AppThemeMode.ALBUM_ART -> artColor?.let { MobilePalettes.fromArt(it) } ?: MobilePalettes.Dark
+            AppThemeMode.AUTO -> MobilePalettes.Dark // resolved to LIGHT/DARK upstream
         }
     }
     val themeAnim = androidx.compose.animation.core.tween<Color>(500)

@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.runtime.Composable
@@ -477,13 +478,15 @@ private fun AppearanceCard(viewModel: MusicViewModel) {
                 AppThemeMode.LIGHT -> "Light contrast"
                 AppThemeMode.DARK -> "Dark"
                 AppThemeMode.ALBUM_ART -> "Tinted from the current song's artwork"
+                AppThemeMode.AUTO -> "Light 06:00–18:00, dark at night"
             }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
                 Triple(AppThemeMode.LIGHT, Icons.Rounded.LightMode, "Light"),
                 Triple(AppThemeMode.DARK, Icons.Rounded.DarkMode, "Dark"),
-                Triple(AppThemeMode.ALBUM_ART, Icons.Rounded.Palette, "Artwork")
+                Triple(AppThemeMode.ALBUM_ART, Icons.Rounded.Palette, "Artwork"),
+                Triple(AppThemeMode.AUTO, Icons.Rounded.Schedule, "Auto")
             ).forEach { (mode, icon, label) ->
                 ChoiceChip(label, themeMode == mode, Modifier.weight(1f), icon) { viewModel.setAppThemeMode(mode) }
             }
@@ -524,7 +527,7 @@ private fun LibraryCard(viewModel: MusicViewModel) {
     val songs by viewModel.songs.collectAsState()
     CarCard("MUSIC LIBRARY") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("Rescan device", "${songs.size} tracks in the current view", Modifier.weight(1f))
+            Label("Rescan device", (if (songs.size == 1) "1 track in the current view" else "${songs.size} tracks in the current view"), Modifier.weight(1f))
             CarTextPillButton("Rescan", compact = LocalSettingsCompact.current) { viewModel.refetchSongs() }
         }
     }

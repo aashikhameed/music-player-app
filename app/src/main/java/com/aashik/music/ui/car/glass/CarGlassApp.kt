@@ -90,7 +90,7 @@ fun CarGlassApp(viewModel: MusicViewModel) {
     val driveSide by viewModel.driveSide.collectAsState()
 
     // ─── THEME: Light / Dark / Artwork (same palettes as the mobile UI) ─────────
-    val themeMode by viewModel.themeMode.collectAsState()
+    val themeMode by viewModel.resolvedThemeMode.collectAsState()
     val context = LocalContext.current
     var artColor by remember { mutableStateOf<Color?>(null) }
     var thumbArt by remember { mutableStateOf<ImageBitmap?>(null) }

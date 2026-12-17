@@ -196,7 +196,7 @@ fun MobileGlassNowPlaying(
             }
         }
     }
-    val themeMode by viewModel.themeMode.collectAsState()
+    val themeMode by viewModel.resolvedThemeMode.collectAsState()
     val target = remember(themeMode, artColor) { npColorsFor(themeMode, artColor) }
     val top by animateColorAsState(target.top, tween(450), label = "npTop")
     val bottom by animateColorAsState(target.bottom, tween(450), label = "npBottom")
@@ -345,6 +345,10 @@ private fun UpperArea(
     modifier: Modifier
 ) {
     val compact = pane != NowPlayingPane.PLAYER
+    // Music video in place of the cover, for streams that have one (Settings → Play Music Videos)
+    val playVideo by viewModel.playVideoForStreams.collectAsState()
+    val videoId by viewModel.currentVideoId.collectAsState()
+    val showVideo = playVideo && !videoId.isNullOrBlank() && song?.isStream() == true
     // 0 = hero, 1 = compact header
     val t by animateFloatAsState(
         targetValue = if (compact) 1f else 0f,
@@ -386,7 +390,14 @@ private fun UpperArea(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (albumArt != null) {
+                if (showVideo) {
+                    com.aashik.music.ui.VideoPlayerView(
+                        videoId = videoId,
+                        videoUrl = null,
+                        viewModel = viewModel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (albumArt != null) {
                     Image(
                         bitmap = albumArt, contentDescription = "Artwork", contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()

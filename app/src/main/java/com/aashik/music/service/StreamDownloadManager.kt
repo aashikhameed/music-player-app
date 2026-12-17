@@ -76,6 +76,8 @@ object StreamDownloadManager {
 
     private val downloadScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val downloadSemaphore = Semaphore(2)
+    // Reserved synchronously (before the coroutine is queued) so rapid duplicate triggers can't both start
+    private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val _downloadStates = MutableStateFlow<Map<String, DownloadStatus>>(emptyMap())
     val downloadStates: StateFlow<Map<String, DownloadStatus>> = _downloadStates.asStateFlow()
 
@@ -427,6 +429,19 @@ object StreamDownloadManager {
             }
         }
 
+        // Drop stale rows with the same name so MediaStore doesn't create "name (1).ext" copies
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                resolver.delete(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    "${MediaStore.Audio.Media.DISPLAY_NAME}=? AND ${MediaStore.Audio.Media.RELATIVE_PATH} LIKE ?",
+                    arrayOf(fileName, "$subDir%")
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Stale MediaStore cleanup failed: ${e.message}")
+            }
+        }
+
         val uri: Uri = try {
             resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
         } catch (e: Exception) {
@@ -499,17 +514,34 @@ object StreamDownloadManager {
     ) {
         if (!song.isStream()) return
 
+        val cleanKey = song.id.removePrefix("online_").removePrefix("download_")
         val currentStatus = getStatus(song.id)
         if (currentStatus is DownloadStatus.Downloading) {
             return
         }
-        if (!forceRedownload && currentStatus is DownloadStatus.Downloaded) {
+        if (!forceRedownload && (currentStatus is DownloadStatus.Downloaded ||
+                    getLocalPathForSong("online_$cleanKey") != null ||
+                    getLocalPathForSong("download_$cleanKey") != null)) {
             return
         }
+        if (!inFlight.add(cleanKey)) return
 
         downloadScope.launch {
+            try {
             downloadSemaphore.withPermit {
                 _downloadStates.update { it + (song.id to DownloadStatus.Downloading(0.01f)) }
+
+            // Same song already on disk under a different id/filename (e.g. different search result)?
+            if (!forceRedownload) {
+                val existing = try {
+                    findLocalSongMatch(song.title, song.artist, songDao.getAllSongs())
+                } catch (_: Exception) { null }
+                if (existing != null && File(existing.path).exists()) {
+                    idToLocalPath[song.id] = existing.path
+                    _downloadStates.update { it + (song.id to DownloadStatus.Downloaded) }
+                    return@launch
+                }
+            }
 
             val songToDownload = if (song.isStream() && !song.isDirectPlayable()) {
                 val resolved = OnlineStreamRepository.resolvePlayableSong(song)
@@ -697,6 +729,9 @@ object StreamDownloadManager {
                 }
             }
         }
+            } finally {
+                inFlight.remove(cleanKey)
+            }
         }
     }
 

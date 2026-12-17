@@ -306,7 +306,7 @@ Checks enforced automatically:
 3. Event-driven C++ condition-variable decode loop (no `usleep` spin-polling).
 4. Lock-free SPSC RingBuffer acquire/release memory order.
 5. In-memory artwork cache strictly capped at 2–4 MB with 64×64 RGB_565 downscaling.
-6. Target release APK strictly under 4.0 MB with single `arm64-v8a` ABI packaging.
+6. Target release APK at most 6.0 MB, ARM only: `arm64-v8a` plus `armeabi-v7a` for Android TV and 32-bit headunits.
 
 ---
 

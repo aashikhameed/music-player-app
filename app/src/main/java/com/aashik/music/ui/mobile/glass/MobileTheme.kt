@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.lerp
 enum class AppThemeMode(val label: String) {
     LIGHT("Light"),
     DARK("Dark"),
-    ALBUM_ART("Artwork")
+    ALBUM_ART("Artwork"),
+    /** Light by day (06:00–18:00), dark by night; resolved by the view model. */
+    AUTO("Auto")
 }
 
 /** Semantic colour roles for the mobile (portrait) UI. */
