@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.scale
 import com.aashik.music.ui.designsystem.Text
@@ -50,6 +51,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -74,15 +78,7 @@ import java.util.Locale
 
 /** What the car shows after it has been idle for a while. Flat colours only: no gradients, no blur. */
 enum class ScreensaverStyle(val label: String, val blurb: String) {
-    CLOCK("Clock", "Big clock with the song and cover, drifting slowly"),
     ANTCLOCK("Ant clock", "Ants march out of their nest into the time, scatter and re-form it every minute"),
-    BARS("Bars", "Level bars that move with the music"),
-    RINGS("Rings", "Rings that swell on every beat"),
-    WAVE("Waveform", "A glowing waveform that follows the music"),
-    VINYL("Vinyl", "A spinning record with the cover as its label"),
-    MOSAIC("Mosaic", "The cover in tiles that shuffle on the beat"),
-    STARS("Night sky", "Twinkling stars and the odd shooting star"),
-    FIREFLIES("Fireflies", "Glowing fireflies that brighten on the beat"),
     MINIMAL("Minimal", "Dim black screen with a small clock and the song")
 }
 
@@ -108,25 +104,35 @@ private const val NEST_SURFACE = 0.15f                     // ground level, as a
 /** Where ants live: a cross-section of a nest (soil, tunnels, chambers with eggs, a strip of grass). Painted once into a bitmap, then one blit per frame. */
 private fun isDaytime(): Boolean = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
 
-private fun Modifier.antNest(day: Boolean): Modifier = this.drawWithCache {
-    val w = size.width.toInt().coerceAtLeast(1); val h = size.height.toInt().coerceAtLeast(1)
-    // Painted at half resolution (a quarter of the pixels to paint, upload and sample) and stretched: it is a soft dark scene
-    val hw = (w / 2).coerceAtLeast(1); val hh = (h / 2).coerceAtLeast(1)
-    val bmp = ImageBitmap(hw, hh)
-    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
-        androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
-        androidx.compose.ui.graphics.Canvas(bmp), Size(hw.toFloat(), hh.toFloat())
-    ) { scale(hw / w.toFloat(), hh / h.toFloat(), pivot = Offset.Zero) { paintNest(w.toFloat(), h.toFloat(), day) } }
-    onDrawBehind {
-        drawImage(bmp, androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(hw, hh),
-            androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(w, h), filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+@Composable
+private fun Modifier.antNest(day: Boolean): Modifier {
+    var size by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // Painted off the main thread, at half resolution, as an opaque bitmap (no blending on the GPU); black until it is ready
+    val bmp by androidx.compose.runtime.produceState<ImageBitmap?>(null, size, day) {
+        val w = size.width; val h = size.height
+        if (w <= 0 || h <= 0) return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val hw = (w / 2).coerceAtLeast(1); val hh = (h / 2).coerceAtLeast(1)
+            val b = ImageBitmap(hw, hh, hasAlpha = false)
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+                androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
+                androidx.compose.ui.graphics.Canvas(b), Size(hw.toFloat(), hh.toFloat())
+            ) { scale(hw / w.toFloat(), hh / h.toFloat(), pivot = Offset.Zero) { paintNest(w.toFloat(), h.toFloat(), day) } }
+            b
+        }
+    }
+    return this.onSizeChanged { size = it }.drawBehind {
+        val b = bmp
+        if (b == null) drawRect(Color.Black)
+        else drawImage(b, androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(b.width, b.height),
+            androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(size.width, size.height), filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
     }
 }
 
 private fun DrawScope.paintNest(w: Float, h: Float, day: Boolean) {
     val rnd = kotlin.random.Random(42)
     val ground = h * NEST_SURFACE
-    // Sky: night = stars + moon, day = sun with a halo; clouds either way (it is raining), far hills
+    // Sky: night = stars + moon, day = sun with a halo (the drifting clouds are a separate animated layer), far hills
     val sky = if (day) Color(0xFF6C93B8) else SkyCol
     drawRect(sky, Offset.Zero, Size(w, ground))
     if (day) {
@@ -142,11 +148,6 @@ private fun DrawScope.paintNest(w: Float, h: Float, day: Boolean) {
         repeat(34) { drawCircle(Color(0xFFC9D2E3).copy(alpha = 0.25f + rnd.nextFloat() * 0.5f), 1f + rnd.nextFloat() * 1.6f, Offset(rnd.nextFloat() * w, rnd.nextFloat() * ground * 0.7f)) }
         drawCircle(Color(0xFFE9E5D0), 17f, Offset(w * 0.27f, ground * 0.3f))
         drawCircle(sky, 14f, Offset(w * 0.27f + 9f, ground * 0.3f - 4f))
-    }
-    val cloud = if (day) Color(0xFFDCE4EC).copy(alpha = 0.92f) else Color(0xFF243247)
-    for (cx in floatArrayOf(0.12f, 0.45f, 0.62f, 0.9f)) {
-        val x = w * cx; val y = ground * (0.2f + rnd.nextFloat() * 0.25f)
-        drawOval(cloud, Offset(x - 70f, y - 9f), Size(140f, 28f)); drawOval(cloud, Offset(x - 38f, y - 26f), Size(76f, 34f)); drawOval(cloud, Offset(x + 6f, y - 20f), Size(60f, 28f))
     }
     val hills = androidx.compose.ui.graphics.Path().apply {
         moveTo(0f, ground)
@@ -238,30 +239,13 @@ private fun DrawScope.paintNest(w: Float, h: Float, day: Boolean) {
 @Composable
 private fun saverBgFor(style: ScreensaverStyle, art: ImageBitmap?): Color =
     if (style == ScreensaverStyle.ANTCLOCK) remember(art) { antPaletteFor(art).bg } else SaverBg
-private val CoverShape = RoundedCornerShape(20.dp)
 
 @Composable
-private fun SaverContent(viewModel: MusicViewModel, style: ScreensaverStyle, albumArt: ImageBitmap?, demo: Boolean) {
+private fun SaverContent(viewModel: MusicViewModel, style: ScreensaverStyle, albumArt: ImageBitmap?) {
     when (style) {
-        ScreensaverStyle.CLOCK -> ClockSaver(viewModel, albumArt)
         ScreensaverStyle.ANTCLOCK -> AntClockSaver(viewModel, albumArt)
-        ScreensaverStyle.BARS -> BarsSaver(viewModel, demo)
-        ScreensaverStyle.RINGS -> RingsSaver(viewModel, demo)
-        ScreensaverStyle.WAVE -> WaveSaver(viewModel, demo)
-        ScreensaverStyle.VINYL -> VinylSaver(viewModel, albumArt, demo)
-        ScreensaverStyle.MOSAIC -> MosaicSaver(viewModel, albumArt, demo)
-        ScreensaverStyle.STARS -> StarsSaver(viewModel, demo)
-        ScreensaverStyle.FIREFLIES -> FirefliesSaver(viewModel, demo)
         ScreensaverStyle.MINIMAL -> MinimalSaver(viewModel)
     }
-}
-
-/** Output loudness; in the picker, with nothing playing, a steady synthetic ~110 bpm pulse so the preview still moves. */
-private fun saverLevel(viewModel: MusicViewModel, demo: Boolean, nowNs: Long): Float {
-    val real = viewModel.outputLevel()
-    if (!demo || real > 0.01f) return real
-    val phase = (nowNs / 1_000_000L % 545L) / 545f
-    return 0.05f + 0.28f * kotlin.math.exp(-phase * 7f) + 0.03f * (((nowNs / 70_000_000L) % 5L) / 5f)
 }
 
 @Composable
@@ -299,316 +283,6 @@ private fun SongLine(viewModel: MusicViewModel, dim: Float, size: Int, modifier:
     }
 }
 
-// ─── 1. Clock + now playing ─────────────────────────────────────────────────
-@Composable
-private fun ClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
-    val (time, date) = rememberClock()
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-        if (albumArt != null) {
-            Image(albumArt, null, Modifier.size(150.dp).clip(CoverShape), contentScale = ContentScale.Crop)
-        }
-        Column(Modifier.widthIn(max = 400.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(time.substringBefore('|'), color = Color.White.copy(alpha = 0.92f), fontSize = 96.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(time.substringAfter('|'), color = Color.White.copy(alpha = 0.5f), fontSize = 26.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(start = 8.dp, bottom = 18.dp))
-            }
-            Text(date, color = Color.White.copy(alpha = 0.45f), fontSize = 20.sp, maxLines = 1)
-            Spacer(Modifier.size(18.dp))
-            SongLine(viewModel, 0.85f, 26, align = Alignment.Start)
-        }
-    }
-}
-
-// ─── 2. Level bars ──────────────────────────────────────────────────────────
-private const val BAR_COUNT = 32
-
-@Composable
-private fun BarsSaver(viewModel: MusicViewModel, demo: Boolean = false) {
-    val levels = remember { FloatArray(BAR_COUNT) }
-    val tick = remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        var last = 0L
-        while (isActive) {
-            withFrameNanos { now ->
-                // A new bar about every 70 ms: the row scrolls like a level history
-                if (now - last < 70_000_000L) return@withFrameNanos
-                last = now
-                for (i in 0 until BAR_COUNT - 1) levels[i] = levels[i + 1]
-                levels[BAR_COUNT - 1] = (saverLevel(viewModel, demo, now) * 3.2f).coerceIn(0f, 1f)
-                tick.intValue++
-            }
-        }
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.fillMaxWidth(0.8f).size(width = 0.dp, height = 170.dp)) {
-            tick.intValue // draw-phase read only
-            val gap = size.width / BAR_COUNT
-            val barW = gap * 0.62f
-            val mid = size.height / 2f
-            for (i in 0 until BAR_COUNT) {
-                // Mirrored around the centre line; newest bar on the right, fading to the left
-                val h = (levels[i].coerceAtLeast(0.03f)) * size.height
-                val a = 0.25f + 0.75f * (i / (BAR_COUNT - 1f))
-                drawRoundRect(
-                    MobileTheme.accent.copy(alpha = a), Offset(i * gap + (gap - barW) / 2f, mid - h / 2f),
-                    Size(barW, h), CornerRadius(barW / 2f)
-                )
-            }
-        }
-        Spacer(Modifier.size(28.dp))
-        SongLine(viewModel, 0.8f, 24)
-    }
-}
-
-// ─── 3. Beat rings ──────────────────────────────────────────────────────────
-private class Ring(var age: Float)
-
-@Composable
-private fun RingsSaver(viewModel: MusicViewModel, demo: Boolean = false) {
-    val rings = remember { ArrayList<Ring>() }
-    val tick = remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        var avg = 0f
-        var lastBeatNs = 0L
-        var lastNs = 0L
-        var frame = 0
-        while (isActive) {
-            withFrameNanos { now ->
-                if (++frame % 2 != 0) return@withFrameNanos // ~30 fps
-                val dt = if (lastNs == 0L) 0f else ((now - lastNs) / 1_000_000_000f).coerceAtMost(0.1f)
-                lastNs = now
-                val level = saverLevel(viewModel, demo, now)
-                if (level > 0.04f && level > avg * 1.3f + 0.015f && now - lastBeatNs > 280_000_000L) {
-                    lastBeatNs = now
-                    rings.add(Ring(0f))
-                }
-                avg = avg * 0.94f + level * 0.06f
-                val it = rings.iterator()
-                while (it.hasNext()) { val r = it.next(); r.age += dt / 2.2f; if (r.age >= 1f) it.remove() }
-                tick.intValue++
-            }
-        }
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            tick.intValue // draw-phase read only
-            val c = Offset(size.width / 2f, size.height / 2f)
-            val maxR = size.height * 0.48f
-            // Core dot: the song's heartbeat
-            drawCircle(MobileTheme.accent.copy(alpha = 0.9f), maxR * 0.07f, c)
-            for (r in rings) {
-                val e = 1f - (1f - r.age) * (1f - r.age) // ease-out
-                drawCircle(MobileTheme.accent.copy(alpha = (1f - r.age) * 0.85f), maxR * (0.08f + 0.92f * e), c, style = Stroke(width = 5.dp.toPx() * (1f - r.age) + 1.dp.toPx()))
-            }
-        }
-        SongLine(viewModel, 0.55f, 22, Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp).width(560.dp))
-    }
-}
-
-// ─── Shared beat clock for the animated styles ──────────────────────────────
-private class BeatState {
-    val tick = mutableIntStateOf(0)
-    var level = 0f
-    var pulse = 0f      // 1 on a beat, decays to 0
-    var time = 0f       // seconds the loop has run (only advances while [running])
-    val hist = FloatArray(128)
-    var onBeat: (() -> Unit)? = null
-}
-
-/** ~30 fps loop: level, beat pulse, time and a level history. Everything is read in draw/layer phases only. */
-@Composable
-private fun rememberBeat(viewModel: MusicViewModel, demo: Boolean, running: Boolean = true): BeatState {
-    val st = remember { BeatState() }
-    LaunchedEffect(running) {
-        var avg = 0f; var lastBeatNs = 0L; var lastNs = 0L; var frame = 0
-        while (isActive) {
-            withFrameNanos { now ->
-                if (++frame % 2 != 0) return@withFrameNanos
-                val dt = if (lastNs == 0L) 0f else ((now - lastNs) / 1_000_000_000f).coerceAtMost(0.1f)
-                lastNs = now
-                val level = saverLevel(viewModel, demo, now)
-                st.level = level
-                if (level > 0.04f && level > avg * 1.3f + 0.015f && now - lastBeatNs > 280_000_000L) {
-                    lastBeatNs = now; st.pulse = 1f; st.onBeat?.invoke()
-                } else st.pulse = (st.pulse - dt * 3.2f).coerceAtLeast(0f)
-                avg = avg * 0.94f + level * 0.06f
-                if (running) st.time += dt
-                System.arraycopy(st.hist, 1, st.hist, 0, st.hist.size - 1)
-                st.hist[st.hist.size - 1] = (level * 3.2f).coerceIn(0f, 1f)
-                st.tick.intValue++
-            }
-        }
-    }
-    return st
-}
-
-// ─── 5. Waveform ────────────────────────────────────────────────────────────
-@Composable
-private fun WaveSaver(viewModel: MusicViewModel, demo: Boolean) {
-    val beat = rememberBeat(viewModel, demo)
-    val path = remember { androidx.compose.ui.graphics.Path() }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.fillMaxWidth(0.84f).size(width = 0.dp, height = 190.dp)) {
-            beat.tick.intValue // draw-phase read only
-            val n = beat.hist.size
-            val mid = size.height / 2f
-            for (layer in 0..1) {
-                path.reset()
-                for (i in 0 until n) {
-                    val x = i * size.width / (n - 1)
-                    // Envelope from the level history, carried by a slow sine so it reads as a waveform
-                    val y = mid + (if (layer == 0) 1f else -1f) * beat.hist[i] * size.height * 0.46f * kotlin.math.sin(i * 0.75f + beat.time * 4f)
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                drawPath(path, MobileTheme.accent.copy(alpha = if (layer == 0) 0.95f else 0.35f), style = Stroke(width = (if (layer == 0) 4.dp else 2.dp).toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
-            }
-        }
-        Spacer(Modifier.size(28.dp))
-        SongLine(viewModel, 0.8f, 24)
-    }
-}
-
-// ─── 6. Vinyl ───────────────────────────────────────────────────────────────
-@Composable
-private fun VinylSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?, demo: Boolean) {
-    val playing by viewModel.isPlaying.collectAsState()
-    val beat = rememberBeat(viewModel, demo, running = playing || demo)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(36.dp)) {
-        Box(
-            Modifier.size(230.dp).graphicsLayer {
-                beat.tick.intValue // layer-phase read: rotates without recomposing
-                rotationZ = beat.time * 100f
-                val sc = 1f + beat.pulse * 0.025f
-                scaleX = sc; scaleY = sc
-            },
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val c = Offset(size.width / 2f, size.height / 2f)
-                drawCircle(Color(0xFF15161A), size.minDimension / 2f, c)
-                var r = size.minDimension / 2f - 6.dp.toPx()
-                while (r > size.minDimension * 0.22f) { drawCircle(Color(0xFF24262C), r, c, style = Stroke(1.dp.toPx())); r -= 7.dp.toPx() }
-                // Sheen arcs so the spin is visible
-                drawArc(Color(0x33FFFFFF), -50f, 28f, false, Offset(8.dp.toPx(), 8.dp.toPx()), Size(size.width - 16.dp.toPx(), size.height - 16.dp.toPx()), style = Stroke(5.dp.toPx()))
-                drawArc(Color(0x33FFFFFF), 130f, 28f, false, Offset(8.dp.toPx(), 8.dp.toPx()), Size(size.width - 16.dp.toPx(), size.height - 16.dp.toPx()), style = Stroke(5.dp.toPx()))
-            }
-            if (albumArt != null) {
-                Image(albumArt, null, Modifier.size(92.dp).clip(androidx.compose.foundation.shape.CircleShape), contentScale = ContentScale.Crop)
-            } else {
-                Box(Modifier.size(92.dp).background(MobileTheme.accent, androidx.compose.foundation.shape.CircleShape))
-            }
-            Box(Modifier.size(12.dp).background(Color.Black, androidx.compose.foundation.shape.CircleShape))
-        }
-        SongLine(viewModel, 0.85f, 24, Modifier.widthIn(max = 260.dp), Alignment.Start)
-    }
-}
-
-// ─── 7. Cover mosaic ────────────────────────────────────────────────────────
-private const val MOSAIC_N = 4
-
-@Composable
-private fun MosaicSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?, demo: Boolean) {
-    val beat = rememberBeat(viewModel, demo)
-    val perm = remember { IntArray(MOSAIC_N * MOSAIC_N) { it } }
-    val flash = remember { FloatArray(MOSAIC_N * MOSAIC_N) }
-    LaunchedEffect(Unit) {
-        beat.onBeat = {
-            val a = kotlin.random.Random.nextInt(perm.size); val b = kotlin.random.Random.nextInt(perm.size)
-            val t = perm[a]; perm[a] = perm[b]; perm[b] = t
-            flash[a] = 1f; flash[b] = 1f
-        }
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Canvas(Modifier.size(200.dp)) {
-            beat.tick.intValue // draw-phase read only
-            val tile = size.width / MOSAIC_N
-            val gap = 2.dp.toPx()
-            for (cell in 0 until MOSAIC_N * MOSAIC_N) {
-                val src = perm[cell]
-                val dst = Offset((cell % MOSAIC_N) * tile + gap / 2f, (cell / MOSAIC_N) * tile + gap / 2f)
-                val dstSize = androidx.compose.ui.unit.IntSize((tile - gap).toInt(), (tile - gap).toInt())
-                if (albumArt != null) {
-                    val sw = albumArt.width / MOSAIC_N; val sh = albumArt.height / MOSAIC_N
-                    drawImage(albumArt, androidx.compose.ui.unit.IntOffset((src % MOSAIC_N) * sw, (src / MOSAIC_N) * sh), androidx.compose.ui.unit.IntSize(sw, sh), androidx.compose.ui.unit.IntOffset(dst.x.toInt(), dst.y.toInt()), dstSize)
-                } else {
-                    drawRect(MobileTheme.accent.copy(alpha = 0.25f + 0.05f * (src % 5)), dst, Size(tile - gap, tile - gap))
-                }
-                if (flash[cell] > 0f) {
-                    drawRect(Color.White.copy(alpha = flash[cell] * 0.35f), dst, Size(tile - gap, tile - gap))
-                    flash[cell] = (flash[cell] - 0.08f).coerceAtLeast(0f)
-                }
-            }
-        }
-        Spacer(Modifier.size(22.dp))
-        SongLine(viewModel, 0.8f, 22)
-    }
-}
-
-// ─── 8. Night sky ───────────────────────────────────────────────────────────
-private class Star(val x: Float, val y: Float, val r: Float, val phase: Float, val speed: Float)
-
-@Composable
-private fun StarsSaver(viewModel: MusicViewModel, demo: Boolean) {
-    val beat = rememberBeat(viewModel, demo)
-    val stars = remember {
-        val rnd = kotlin.random.Random(7)
-        List(90) { Star(rnd.nextFloat(), rnd.nextFloat(), 0.8f + rnd.nextFloat() * 1.8f, rnd.nextFloat() * 6.28f, 0.6f + rnd.nextFloat() * 1.6f) }
-    }
-    Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            beat.tick.intValue // draw-phase read only
-            for ((i, st) in stars.withIndex()) {
-                val tw = 0.5f + 0.5f * kotlin.math.sin(beat.time * st.speed + st.phase)
-                val boost = if (i % 4 == 0) beat.pulse * 0.4f else 0f
-                drawCircle(Color.White.copy(alpha = (0.2f + 0.6f * tw + boost).coerceAtMost(1f)), st.r.dp.toPx() * (1f + boost), Offset(st.x * size.width, st.y * size.height))
-            }
-            // A shooting star every 8 s
-            val cycle = (beat.time / 8f).toInt()
-            val local = beat.time % 8f
-            if (local < 0.9f) {
-                val rnd = kotlin.random.Random(cycle)
-                val sx = size.width * (0.35f + rnd.nextFloat() * 0.55f); val sy = size.height * rnd.nextFloat() * 0.35f
-                val p = local / 0.9f
-                val head = Offset(sx - p * size.width * 0.35f, sy + p * size.height * 0.3f)
-                for (k in 0 until 6) {
-                    val back = Offset(head.x + k * 14.dp.toPx(), head.y - k * 11.dp.toPx())
-                    drawCircle(Color.White.copy(alpha = (1f - k / 6f) * (1f - p)), (3.5f - k * 0.5f).dp.toPx(), back)
-                }
-            }
-        }
-        SongLine(viewModel, 0.5f, 20, Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp).width(520.dp))
-    }
-}
-
-// ─── 9. Fireflies ───────────────────────────────────────────────────────────
-private class Firefly(val x: Float, val y: Float, val speed: Float, val phase: Float, val wander: Float)
-
-@Composable
-private fun FirefliesSaver(viewModel: MusicViewModel, demo: Boolean) {
-    val beat = rememberBeat(viewModel, demo)
-    val flies = remember {
-        val rnd = kotlin.random.Random(11)
-        List(26) { Firefly(rnd.nextFloat(), rnd.nextFloat(), 0.012f + rnd.nextFloat() * 0.02f, rnd.nextFloat() * 6.28f, 16f + rnd.nextFloat() * 26f) }
-    }
-    val glow = Color(0xFFD4E85A)
-    Box(Modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            beat.tick.intValue // draw-phase read only
-            for (f in flies) {
-                // Drift upward and wrap; sway side to side
-                val y = 1f - ((1f - f.y + beat.time * f.speed) % 1f)
-                val x = f.x * size.width + kotlin.math.sin(beat.time * 0.8f + f.phase) * f.wander.dp.toPx()
-                val tw = 0.5f + 0.5f * kotlin.math.sin(beat.time * 2.2f + f.phase)
-                val c = Offset(x, y * size.height)
-                drawCircle(glow.copy(alpha = 0.08f + beat.pulse * 0.12f), (15f + beat.pulse * 6f).dp.toPx(), c)
-                drawCircle(glow.copy(alpha = 0.18f + 0.1f * tw), 7.dp.toPx(), c)
-                drawCircle(glow.copy(alpha = 0.55f + 0.4f * tw), 2.6.dp.toPx(), c)
-            }
-        }
-        SongLine(viewModel, 0.5f, 20, Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp).width(520.dp))
-    }
-}
-
 // ─── Ant clock ──────────────────────────────────────────────────────────────
 // One ant is drawn once into a sprite sheet (8 walking frames + 1 idle frame, tripod gait, wiggling antennae).
 // Every ant on screen is that sprite, rotated to its heading: ~70 textured quads per frame, no per-frame geometry.
@@ -628,6 +302,7 @@ private const val ANT_PER = 3         // ants per lit cell: strokes read as smal
 private const val ANT_XR = 0.78f      // column pitch / row pitch: ants are longer than wide
 private const val ANT_LEN = 0.72f     // ant length in row pitches (no vertical overlap)
 private const val FRAME = 64          // sprite frame size in px
+private const val HEADINGS = 24      // pre-rotated headings in the sprite sheet
 private const val FRAMES = 9          // 0..7 walking, 8 idle
 private const val M_OFF = 0; private const val M_WALK = 1; private const val M_PARK = 2; private const val M_EXIT = 3; private const val M_HOLD = 4
 private const val TWO_PI = 6.2831855f
@@ -657,10 +332,9 @@ private fun antPaletteFor(art: ImageBitmap?): AntPalette {
 }
 
 /** The single ant design. Faces up (head at the top) inside a FRAME×FRAME cell; [f] picks the walking frame (8 = idle). */
-private fun DrawScope.drawAntFrame(f: Int, pal: AntPalette) {
+private fun DrawScope.drawAntFrame(f: Int, pal: AntPalette, ox: Float = f * FRAME.toFloat()) {
     val AntLeg = pal.leg; val AntOutline = pal.outline; val AntBodyCol = pal.body; val AntThoraxCol = pal.thorax; val AntShineCol = pal.shine
     val k = FRAME / 64f
-    val ox = f * FRAME.toFloat()
     val phase = if (f < 8) f / 8f else 0f
     fun p(x: Float, y: Float) = Offset(ox + x * k, y * k)
     val leg = AntLeg
@@ -726,6 +400,10 @@ private class AntColony {
     val rest = FloatArray(ANT_CAP)       // resting heading of a settled ant (each sits a little differently)
     val baked = BooleanArray(ANT_CAP)   // parked ants already painted into [layer]
     var layer: androidx.compose.ui.graphics.ImageBitmap? = null
+    var layerTop = 0f                   // the parked-ant layer only covers the clock block (full width, ~9 cells high)
+    var sheet: androidx.compose.ui.graphics.ImageBitmap? = null   // pre-rotated sprites: HEADINGS rows × FRAMES columns, each SPR×SPR px
+    var spr = 0
+    val sizeKey = mutableIntStateOf(0)   // ant diameter in px; a change rebuilds the sheet
     var layerCanvas: androidx.compose.ui.graphics.Canvas? = null
     var needRebake = false
     var idle = false
@@ -740,52 +418,93 @@ private fun clockText(is24: Boolean): String {
     return if (is24) "%02d:%02d".format(h, m) else "${if (h % 12 == 0) 12 else h % 12}:%02d".format(m)
 }
 
+private fun headingOf(th: Float): Int {
+    val t = th / TWO_PI
+    return (Math.round((t - kotlin.math.floor(t)) * HEADINGS) % HEADINGS)
+}
+
 private fun wrapPi(a: Float): Float { var r = a; while (r > 3.1415927f) r -= TWO_PI; while (r < -3.1415927f) r += TWO_PI; return r }
 
 // The rain steps at 30 fps (every ~33 ms). If its real spacing stays above this the device holds less than ~22 fps.
 private const val LOW_POWER_DT = 0.045f
 
-/** Watches the real spacing between redraws; if the device can't hold the 30 fps target for about 2 s it flips [on] for good and the nest simplifies. */
+/**
+ * Watches the real spacing between rain redraws, but only while the ants are settled (the walk-in is always the busiest moment).
+ * If the device can't hold the 30 fps target for ~2 s, [on] flips and the ants drop to 2 per tile; after a pause it is tried again
+ * (10 s, then 20, 40 … up to 80 s) so one bad moment doesn't cost the rain for the whole session.
+ */
 private class LowPower {
     var on by androidx.compose.runtime.mutableStateOf(false)
     private var slow = 0f
+    private var offFor = 0f
+    private var backoff = 10f
     fun sample(dt: Float) {
         if (on || dt > 0.25f) return             // long gaps are pauses, not slowness
         if (dt > LOW_POWER_DT) slow += dt else slow = (slow - dt * 2f).coerceAtLeast(0f)
-        if (slow > 2f) on = true
+        if (slow > 2f) { on = true; offFor = 0f }
+    }
+    /** Call with elapsed seconds while the clock is settled; after the pause the full scene comes back on probation. */
+    fun restTick(dt: Float) {   // (the drizzle and clouds are never switched off)
+        if (!on) return
+        offFor += dt
+        if (offFor >= backoff) { on = false; slow = 0f; backoff = (backoff * 2f).coerceAtMost(80f) }
     }
 }
 
-/** Rain falling from the clouds onto the grass: ~28 streaks, stepped at 30 fps, in the sky band only, on its own layer so nothing else is redrawn. */
+/**
+ * Sky layer: clouds drifting across (fading out and back in, so they sometimes hide) over a light, endless drizzle.
+ * ~20 thin streaks plus 5 clouds, stepped at 30 fps, only over the sky band, on its own layer so nothing else is redrawn.
+ */
 @Composable
-private fun NestRain(day: Boolean, low: LowPower, modifier: Modifier = Modifier) {
-    val n = 28
+private fun NestSky(day: Boolean, low: LowPower, settled: () -> Boolean, modifier: Modifier = Modifier) {
+    val n = 20; val nc = 5
     val xs = remember { FloatArray(n) }; val ys = remember { FloatArray(n) }
     val vs = remember { FloatArray(n) }; val ls = remember { FloatArray(n) }
+    val cx = remember { FloatArray(nc) }; val cyf = remember { FloatArray(nc) }; val csc = remember { FloatArray(nc) }
+    val cv = remember { FloatArray(nc) }; val cph = remember { FloatArray(nc) }; val cper = remember { FloatArray(nc) }
+    var clockS by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val tick = remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var w by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     var h by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     LaunchedEffect(w, h) {
         if (w <= 0f || h <= 0f) return@LaunchedEffect
         val rnd = kotlin.random.Random(9)
-        for (i in 0 until n) { xs[i] = rnd.nextFloat() * w; ys[i] = rnd.nextFloat() * h; vs[i] = 560f + rnd.nextFloat() * 300f; ls[i] = 14f + rnd.nextFloat() * 16f }
+        for (i in 0 until n) { xs[i] = rnd.nextFloat() * w; ys[i] = rnd.nextFloat() * h; vs[i] = 300f + rnd.nextFloat() * 160f; ls[i] = 8f + rnd.nextFloat() * 8f }
+        for (i in 0 until nc) { cx[i] = (i + rnd.nextFloat()) * w / nc; cyf[i] = 0.25f + rnd.nextFloat() * 0.3f; csc[i] = 0.8f + rnd.nextFloat() * 0.5f
+            cv[i] = 5f + rnd.nextFloat() * 9f; cph[i] = rnd.nextFloat(); cper[i] = 28f + rnd.nextFloat() * 24f }
         var last = 0L
         while (isActive) withFrameNanos { now ->
-            if (last != 0L && now - last < 30_000_000L) return@withFrameNanos
-            if (last != 0L) low.sample((now - last) / 1_000_000_000f)   // real spacing between redraws   // ~30 fps: skip every other vsync, no state change = no redraw
+            if (last != 0L && now - last < 30_000_000L) return@withFrameNanos   // ~30 fps; no state change = no redraw
+            if (last != 0L && settled()) low.sample((now - last) / 1_000_000_000f)   // slow device while settled: the ants get thinner (the sky never stops)
             val dt = if (last == 0L) 0.033f else ((now - last) / 1_000_000_000f).coerceAtMost(0.1f); last = now
+            clockS += dt
             for (i in 0 until n) { ys[i] += vs[i] * dt; if (ys[i] > h) { ys[i] = -ls[i]; xs[i] = rnd.nextFloat() * w } }
+            for (i in 0 until nc) { cx[i] += cv[i] * dt; if (cx[i] > w + 90f) cx[i] = -90f }
             tick.intValue++
         }
     }
-    val col = if (day) Color(0xFFEAF2FA).copy(alpha = 0.55f) else Color(0xFFA9C4E8).copy(alpha = 0.45f)
+    val lines = remember { FloatArray(n * 4) }
+    val paint = remember { android.graphics.Paint().apply { strokeWidth = 1.4f; strokeCap = android.graphics.Paint.Cap.ROUND; isAntiAlias = false } }
+    val drizzle = if (day) Color(0xFFEAF2FA).copy(alpha = 0.38f) else Color(0xFFA9C4E8).copy(alpha = 0.30f)
+    val cloudBase = if (day) Color(0xFFDCE4EC) else Color(0xFF243247)
     Canvas(modifier.fillMaxWidth().fillMaxHeight(NEST_SURFACE).graphicsLayer().onSizePx { ww, hh -> w = ww; h = hh }) {
         tick.intValue
+        for (i in 0 until nc) {   // visible part of a slow sine: each cloud fades out and back in as it drifts
+            val a = (kotlin.math.sin(TWO_PI * (clockS / cper[i] + cph[i])) * 1.4f + 0.35f).coerceIn(0f, 1f) * (if (day) 0.92f else 0.85f)
+            if (a < 0.02f) continue
+            val x = cx[i]; val y = h * cyf[i]; val k = csc[i]; val c = cloudBase.copy(alpha = a)
+            drawOval(c, Offset(x - 70f * k, y - 9f * k), Size(140f * k, 28f * k))
+            drawOval(c, Offset(x - 38f * k, y - 26f * k), Size(76f * k, 34f * k))
+            drawOval(c, Offset(x + 6f * k, y - 20f * k), Size(60f * k, 28f * k))
+        }
+        // All streaks in one native call with a reused paint
+        var m = 0
         for (i in 0 until n) {
             val y0 = ys[i]; val y1 = minOf(y0 + ls[i], h)
-            if (y1 > y0) drawLine(col, Offset(xs[i], y0), Offset(xs[i] - (y1 - y0) * 0.18f, y1), 2f, androidx.compose.ui.graphics.StrokeCap.Round)
-            if (y0 + ls[i] >= h) drawOval(col, Offset(xs[i] - 6f, h - 2f), Size(12f, 4f))   // splash
+            if (y1 > y0) { lines[m++] = xs[i]; lines[m++] = y0; lines[m++] = xs[i] - (y1 - y0) * 0.1f; lines[m++] = y1 }
         }
+        paint.color = drizzle.toArgb()
+        drawContext.canvas.nativeCanvas.drawLines(lines, 0, m, paint)
     }
 }
 
@@ -796,20 +515,35 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
     val col = remember { AntColony() }
     val rnd = remember { kotlin.random.Random(5) }
     val low = remember { LowPower() }
-    // Sprite sheet: drawn once with the same vector code, then reused for every ant
+    val density by viewModel.antDensity.collectAsState()
+    remember { col.per = density }
+    // Sprite sheet: every heading (15° steps) × frame pre-rotated at the exact on-screen size, built off the main thread.
+    // Drawing an ant is then one unscaled, unfiltered blit: no rotate/save/restore, no texture filtering.
     val pal = remember(albumArt) { antPaletteFor(albumArt) }
-    val sheet = remember(pal) {
-        val bmp = androidx.compose.ui.graphics.ImageBitmap(FRAME * FRAMES, FRAME)
-        val cv = androidx.compose.ui.graphics.Canvas(bmp)
-        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
-            androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr, cv,
-            Size(bmp.width.toFloat(), bmp.height.toFloat())
-        ) { for (f in 0 until FRAMES) drawAntFrame(f, pal) }
-        bmp
+    LaunchedEffect(pal, col.sizeKey.intValue) {
+        val d = col.sizeKey.intValue
+        if (d <= 0) return@LaunchedEffect
+        val spr = kotlin.math.ceil(d * 1.42f).toInt() + 2
+        val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val b = androidx.compose.ui.graphics.ImageBitmap(spr * FRAMES, spr * HEADINGS)
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+                androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
+                androidx.compose.ui.graphics.Canvas(b), Size(b.width.toFloat(), b.height.toFloat())
+            ) {
+                for (hd in 0 until HEADINGS) for (f in 0 until FRAMES) {
+                    val c = Offset(f * spr + spr / 2f, hd * spr + spr / 2f)
+                    withTransform({
+                        translate(c.x, c.y); rotate(hd * (360f / HEADINGS), Offset.Zero)
+                        scale(d / FRAME.toFloat(), d / FRAME.toFloat(), Offset.Zero); translate(-FRAME / 2f, -FRAME / 2f)
+                    }) { drawAntFrame(f, pal, 0f) }
+                }
+            }
+            b
+        }
+        col.sheet = bmp; col.spr = spr
+        for (i in 0 until ANT_CAP) col.baked[i] = false
+        col.needRebake = true; col.forceDraw = true; col.lastBake = -1f
     }
-
-    val sheetNow = androidx.compose.runtime.rememberUpdatedState(sheet)
-    LaunchedEffect(sheet) { col.needRebake = true; col.forceDraw = true; col.lastBake = -1f }   // new colours: repaint the cached layer
 
     // Lay the text out in cell units and (re)assign ants for the given slots
     fun layout(text: String) {
@@ -821,6 +555,17 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
         val total = cursor - 1f
         c.cell = minOf(c.w * 0.94f / ((total + 1f) * ANT_XR), c.blockH / 8f)
         c.cy = c.h * 0.47f
+        c.sizeKey.intValue = (c.cell * ANT_LEN).toInt().coerceAtLeast(8)
+        // Parked ants are cached only over the clock block, not the whole page
+        val lh = (c.cell * 9f).toInt().coerceAtLeast(1)
+        val lw = c.w.toInt().coerceAtLeast(1)
+        c.layerTop = (c.cy - c.cell * 4.5f).coerceAtLeast(0f)
+        if (c.layer?.width != lw || c.layer?.height != lh) {
+            c.layer = androidx.compose.ui.graphics.ImageBitmap(lw, lh)
+            c.layerCanvas = androidx.compose.ui.graphics.Canvas(c.layer!!)
+            for (i in 0 until ANT_CAP) c.baked[i] = false
+            c.needRebake = true
+        }
         for (i in c.slotX.indices) c.slotX[i] -= total / 2f
     }
     fun cellsOf(slotIdx: Int, out: FloatArray): Int {
@@ -913,9 +658,10 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
         return true
     }
 
-    LaunchedEffect(low.on) {
-        // Slow device: fewer ants per tile (the spare ones walk back into the nest); the rain is already gone
-        if (low.on && col.chars.isNotEmpty()) { col.per = 2; formSlots(col.chars.indices.toList()); col.forceDraw = true }
+    LaunchedEffect(low.on, density) {
+        // Slow device: fewer ants per tile (the spare ones walk back into the nest) and no rain; restored when it is tried again
+        val want = if (low.on) minOf(2, density) else density
+        if (col.chars.isNotEmpty() && col.per != want) { col.per = want; formSlots(col.chars.indices.toList()); col.forceDraw = true }
     }
 
     LaunchedEffect(Unit) {
@@ -929,9 +675,8 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
                 lastNs = now
                 if (c.w <= 0f) return@withFrameNanos
                 c.time += rawDt
+                if (c.idle) low.restTick(rawDt.coerceAtMost(0.3f))
                 if (!started) {
-                    c.layer = androidx.compose.ui.graphics.ImageBitmap(c.w.toInt().coerceAtLeast(1), c.h.toInt().coerceAtLeast(1))
-                    c.layerCanvas = androidx.compose.ui.graphics.Canvas(c.layer!!)
                     started = true
                     c.text = clockText(is24); layout(c.text)
                     c.slotChangeAt = FloatArray(c.chars.size) { -1f }
@@ -1020,20 +765,20 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
                     else if (!c.baked[i] && kotlin.math.abs(wrapPi(c.rest[i] - c.th[i])) < 0.02f) unbaked = true
                     else if (!c.baked[i]) live = true // still turning upright
                 }
-                if ((c.needRebake || unbaked) && c.time - c.lastBake > 0.12f && c.layer != null) {
+                val sh = c.sheet
+                if ((c.needRebake || unbaked) && c.time - c.lastBake > 0.2f && c.layer != null && sh != null) {
                     c.lastBake = c.time; c.needRebake = false
-                    val lay = c.layer!!
-                    val d = (c.cell * ANT_LEN).toInt().coerceAtLeast(8); val half = d / 2f
+                    val lay = c.layer!!; val spr = c.spr; val top = c.layerTop
                     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
                         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr, c.layerCanvas!!,
                         Size(lay.width.toFloat(), lay.height.toFloat())
                     ) {
                         drawRect(Color.Transparent, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
                         for (i in 0 until ANT_CAP) if (c.mode[i] == M_PARK && kotlin.math.abs(wrapPi(c.rest[i] - c.th[i])) < 0.02f) {
-                            rotate(c.th[i] * 57.29578f, Offset(c.x[i], c.y[i])) { drawImage(sheetNow.value, androidx.compose.ui.unit.IntOffset(8 * FRAME, 0), androidx.compose.ui.unit.IntSize(FRAME, FRAME),
-                                androidx.compose.ui.unit.IntOffset((c.x[i] - half).toInt(), (c.y[i] - half).toInt()), androidx.compose.ui.unit.IntSize(d, d),
-                                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-                            } ; c.baked[i] = true
+                            drawImage(sh, androidx.compose.ui.unit.IntOffset(8 * spr, headingOf(c.th[i]) * spr), androidx.compose.ui.unit.IntSize(spr, spr),
+                                androidx.compose.ui.unit.IntOffset((c.x[i] - spr / 2f).toInt(), (c.y[i] - top - spr / 2f).toInt()), androidx.compose.ui.unit.IntSize(spr, spr),
+                                filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+                            c.baked[i] = true
                         }
                     }
                     live = true
@@ -1048,7 +793,7 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
 
     col.blockH = with(androidx.compose.ui.platform.LocalDensity.current) { 224.dp.toPx() }
     Box(Modifier.fillMaxSize()) {
-        if (!low.on) NestRain(remember { isDaytime() }, low, Modifier.align(Alignment.TopStart))
+        NestSky(remember { isDaytime() }, low, { col.idle }, Modifier.align(Alignment.TopStart))   // never switched off
         Canvas(
             Modifier.fillMaxSize()
                 .onSizePx { w, h -> col.w = w; col.h = h } // geometry is measured here, never in the draw phase
@@ -1063,20 +808,19 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
                 }
         ) {
             col.tick.intValue // draw-phase read only
-            val d = (col.cell * ANT_LEN).toInt().coerceAtLeast(8)
-            val half = d / 2f
-            col.layer?.let { drawImage(it) }
+            val sh = col.sheet ?: return@Canvas
+            val spr = col.spr; val half = spr / 2f
+            col.layer?.let { drawImage(it, Offset(0f, col.layerTop)) }
+            val sz = androidx.compose.ui.unit.IntSize(spr, spr)
             for (i in 0 until ANT_CAP) {
                 if (col.mode[i] == M_OFF || col.mode[i] == M_HOLD || col.baked[i]) continue
                 val moving = col.mode[i] != M_PARK && col.speed[i] > col.cell * 0.15f
                 val frame = if (moving) ((col.gait[i] * 8f).toInt() and 7) else 8
-                rotate(col.th[i] * 57.29578f, Offset(col.x[i], col.y[i])) {
-                    drawImage(
-                        sheet, androidx.compose.ui.unit.IntOffset(frame * FRAME, 0), androidx.compose.ui.unit.IntSize(FRAME, FRAME),
-                        androidx.compose.ui.unit.IntOffset((col.x[i] - half).toInt(), (col.y[i] - half).toInt()), androidx.compose.ui.unit.IntSize(d, d),
-                        filterQuality = androidx.compose.ui.graphics.FilterQuality.Low
-                    )
-                }
+                drawImage(
+                    sh, androidx.compose.ui.unit.IntOffset(frame * spr, headingOf(col.th[i]) * spr), sz,
+                    androidx.compose.ui.unit.IntOffset((col.x[i] - half).toInt(), (col.y[i] - half).toInt()), sz,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.None
+                )
             }
         }
         SongLine(viewModel, 0.6f, 20, Modifier.align(Alignment.BottomCenter).padding(bottom = 62.dp))
@@ -1086,7 +830,7 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
 private fun Modifier.onSizePx(onSize: (Float, Float) -> Unit): Modifier =
     this.then(Modifier.onSizeChanged { onSize(it.width.toFloat(), it.height.toFloat()) })
 
-// ─── 10. Minimal black ───────────────────────────────────────────────────────
+// ─── Minimal ───────────────────────────────────────────────────────
 @Composable
 private fun MinimalSaver(viewModel: MusicViewModel) {
     val (time, _) = rememberClock()
@@ -1098,11 +842,8 @@ private fun MinimalSaver(viewModel: MusicViewModel) {
 }
 
 // ─── Picker: full-screen preview, swipe to change style, Select to keep ─────
-private val PillShape = RoundedCornerShape(28.dp)
-
 /**
- * Full-screen preview of every style. Swipe left/right to change, Select to make it the screensaver,
- * Cancel (or Back) to leave. Animates with a demo pulse when nothing is playing.
+ * Full-screen viewer. Swipe left/right to change style (the last one shown is remembered); X (or Back) to leave.
  */
 @Composable
 fun CarScreensaverPicker(viewModel: MusicViewModel, albumArt: ImageBitmap?, onClose: () -> Unit) {
@@ -1147,7 +888,7 @@ fun CarScreensaverPicker(viewModel: MusicViewModel, albumArt: ImageBitmap?, onCl
         ) { i ->
             // Bottom 96 dp belongs to the Cancel / name / Select bar
             Box(Modifier.fillMaxSize().then(if (styles[i] == ScreensaverStyle.ANTCLOCK) Modifier.antNest(isDaytime()) else Modifier.background(saverBgFor(styles[i], albumArt)).padding(bottom = 40.dp)), contentAlignment = Alignment.Center) {
-                SaverContent(viewModel, styles[i], albumArt, demo = true)
+                SaverContent(viewModel, styles[i], albumArt)
             }
         }
         // Close: a small overlay in the top-right corner

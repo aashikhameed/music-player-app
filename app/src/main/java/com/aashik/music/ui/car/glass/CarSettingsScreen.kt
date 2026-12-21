@@ -200,6 +200,7 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
                             CarSettingsSection.APPEARANCE -> {
                                 item { AppearanceCard(viewModel) }
                                 item { AlbumArtCard(viewModel) }
+                                item { AntDensityCard(viewModel) }
                             }
                             CarSettingsSection.PLAYBACK -> item { CarScaledText { MobilePlaybackSettingsCard(viewModel, backdrop) } }
                             CarSettingsSection.DRIVING -> item { CarScaledText { MobileSpeedVolumeSettingsCard(viewModel, backdrop) } }
@@ -350,6 +351,20 @@ private fun ChoiceChip(label: String, selected: Boolean, modifier: Modifier = Mo
             Spacer(Modifier.width(if (compact) 6.dp else 8.dp))
         }
         Text(label, color = tint, fontSize = if (compact) 13.sp else 15.sp, fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** Ant clock crowd size: fewer ants means less drawing on slow headunits. */
+@Composable
+private fun AntDensityCard(viewModel: MusicViewModel) {
+    val density by viewModel.antDensity.collectAsState()
+    CarCard("ANT CLOCK") {
+        Label("Ants per tile", "Fewer ants is lighter on slow headunits.")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(3 to "Many", 2 to "Fewer", 1 to "Few").forEach { (n, label) ->
+                ChoiceChip(label, density == n, Modifier.weight(1f)) { viewModel.setAntDensity(n) }
+            }
+        }
     }
 }
 

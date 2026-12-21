@@ -120,7 +120,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     val positionFlow: StateFlow<Long> = musicPlayer.positionFlow
     /** Loudness (0..1) of the audio leaving the native engine right now; polled by the beat animation. */
-    fun outputLevel(): Float = runCatching { com.aashik.music.nativeaudio.NativeAudioBridge.instance.getOutputLevel() }.getOrDefault(0f)
     val durationFlow: StateFlow<Long> = musicPlayer.durationFlow
 
     private val _searchQuery = MutableStateFlow("")
@@ -317,6 +316,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         _screensaverStyle.value = style
         appPrefs.edit().putString("screensaver_style", style.name).apply()
     }
+    /** Ants per lit cell in the ant clock (1 = few, 2 = fewer, 3 = many). */
+    private val _antDensity = MutableStateFlow(appPrefs.getInt("ant_density", 3).coerceIn(1, 3))
+    val antDensity: StateFlow<Int> = _antDensity.asStateFlow()
+    fun setAntDensity(n: Int) { val v = n.coerceIn(1, 3); _antDensity.value = v; appPrefs.edit().putInt("ant_density", v).apply() }
     private val _isScreensaverPicker = MutableStateFlow(false)
     val isScreensaverPicker: StateFlow<Boolean> = _isScreensaverPicker.asStateFlow()
     fun openScreensaverPicker() { _isScreensaverPicker.value = true }

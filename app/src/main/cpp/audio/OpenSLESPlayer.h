@@ -45,7 +45,6 @@ public:
 
     // Internal buffer queue callback method
     void onBufferQueueCallback(SLAndroidSimpleBufferQueueItf bq);
-    float getOutputLevel() const { return mOutputLevel.load(std::memory_order_relaxed); }
 
 private:
     void destroyPlayer();
@@ -70,8 +69,6 @@ private:
     int32_t mChannelCount = 2;
     float mVolume = 1.0f;
     std::atomic<bool> mIsPlaying{false};
-    // RMS of the last queued chunk (0..1), written by the OpenSL callback, read lock-free by the UI beat detector
-    std::atomic<float> mOutputLevel{0.0f};
 
     // Double buffering for OpenSL ES queue chunks (4096 bytes per chunk)
     static constexpr size_t QUEUE_BUFFER_SIZE = 4096;

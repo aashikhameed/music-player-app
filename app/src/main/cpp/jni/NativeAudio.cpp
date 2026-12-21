@@ -162,11 +162,6 @@ Java_com_aashik_music_nativeaudio_NativeAudioBridge_getCurrentPosition(JNIEnv* e
     return static_cast<jlong>(audio::AudioPlayer::getInstance().getCurrentPosition());
 }
 
-JNIEXPORT jfloat JNICALL
-Java_com_aashik_music_nativeaudio_NativeAudioBridge_getOutputLevel(JNIEnv* env, jobject thiz) {
-    return audio::AudioPlayer::getInstance().getOutputLevel();
-}
-
 JNIEXPORT jlong JNICALL
 Java_com_aashik_music_nativeaudio_NativeAudioBridge_getDuration(JNIEnv* env, jobject thiz) {
     return static_cast<jlong>(audio::AudioPlayer::getInstance().getDuration());
