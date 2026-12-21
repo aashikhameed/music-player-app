@@ -21,7 +21,6 @@ Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL E
 - No decisions logged yet.
 
 ## Notes
-- feat(car): collapsible, scrollable sidebar remembered across launches
 - chore: release 0.4.6
 - refactor: remove mobile specification documentation and migration audits
 - feat(car): move search inside songs header, time above hamburger, remove folders/eq, scrollable sidebar (v0.4.8)
@@ -31,28 +30,29 @@ Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL E
 - New feature: feat: two-row car HUD, Auto time-based theme, mobile video, video-mode controls and 6 MB APK budget [app/src/main/java/com/aashik/music/service/MusicPlayer.kt]
 - New feature: feat: car screensavers (ant clock nest, picker from HUD), radio language fix, HUD and library polish [app/src/main/cpp/audio/AudioPlayer.h]
 - New feature: feat: frogs and grasshoppers hop across the grass in the ant-clock screensaver [app/src/main/java/com/aashik/music/ui/car/glass/CarScreensaver.kt]
+- New feature: feat: local songs get music videos, redesigned car video controls; remove speed-compensated volume [app/src/main/cpp/audio/AudioEqualizer.cpp]
 
 ## Key files
 - `app/build.gradle.kts`
-- `wear/src/main/java/com/aashik/music/wear/player/WearMusicPlayer.kt`
-- `app/src/main/java/com/aashik/music/viewmodel/MusicViewModel.kt`
-- `layout.md`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarNowPlaying.kt`
-- `wear/src/main/java/com/aashik/music/wear/presentation/WearMainActivity.kt`
+- `wear/src/main/java/com/aashik/music/wear/player/WearMusicPlayer.kt`
 - `README.md`
+- `layout.md`
+- `app/src/main/java/com/aashik/music/viewmodel/MusicViewModel.kt`
+- `wear/src/main/java/com/aashik/music/wear/presentation/WearMainActivity.kt`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarGlassApp.kt`
 - `app/src/main/java/com/aashik/music/ui/mobile/glass/MobileGlassNowPlaying.kt`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarSidebar.kt`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarLibraryPane.kt`
+- `app/src/main/AndroidManifest.xml`
 - `app/src/main/java/com/aashik/music/service/StreamDownloadManager.kt`
+- `app/src/main/java/com/aashik/music/service/MusicPlayer.kt`
 - `wear/src/main/java/com/aashik/music/wear/presentation/player/WearNowPlayingScreen.kt`
-- `wear/src/main/java/com/aashik/music/wear/presentation/search/WearSearchScreen.kt`
 - `wear/build.gradle.kts`
+- `wear/src/main/java/com/aashik/music/wear/presentation/search/WearSearchScreen.kt`
 - `wear/src/main/java/com/aashik/music/wear/online/WearOnlineRepository.kt`
 - `app/src/main/java/com/aashik/music/ui/AlbumArtImage.kt`
-- `app/src/main/res/mipmap-hdpi/ic_launcher_round.png`
-- `app/src/main/java/com/aashik/music/ui/mobile/screens/MobilePlaylistScreen.kt`
-- `app/src/main/java/com/aashik/music/ui/mobile/glass/MobileGlassSearchBar.kt`
+- `app/src/main/cpp/jni/NativeAudio.cpp`
 
 ## Open questions
 - None logged yet.
