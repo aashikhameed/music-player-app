@@ -181,10 +181,8 @@ internal fun CarNowPlaying(
     val isPlaying by viewModel.isPlaying.collectAsState()
     val playVideoForStreams by viewModel.playVideoForStreams.collectAsState()
     val currentVideoId by viewModel.currentVideoId.collectAsState()
-    val currentSpeedKmh by viewModel.currentSpeedKmh.collectAsState()
     val isQueueOpen by viewModel.isQueueOpen.collectAsState()
-    val isSpeedLockActive = currentSpeedKmh > 1.0f
-    val isVideoActive = playVideoForStreams && !isSpeedLockActive &&
+    val isVideoActive = playVideoForStreams &&
         (!currentVideoId.isNullOrBlank() || song?.isVideo() == true)
 
     var pane by rememberSaveable { mutableStateOf(CarPane.NONE) }
@@ -259,7 +257,7 @@ internal fun CarNowPlaying(
                     VideoTopBar(viewModel = viewModel, song = song, onClose = onClose, onSongActions = onSongActions)
                     Spacer(Modifier.weight(1f))
                     VideoControlDeck(viewModel = viewModel, song = song, backdrop = backdrop)
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(24.dp))
                 } else {
                     NowPlayingBody(
                         viewModel = viewModel,
@@ -1129,8 +1127,7 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
         val s = scrub
         if (s != null && kotlin.math.abs(progress - s) < 0.02f) scrub = null
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(carFormatTime(shownMs), color = MobileTheme.text.copy(alpha = 0.85f), fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    Column(Modifier.fillMaxWidth()) {
         LiquidSlider(
             value = {
                 scrub ?: if (viewModel.durationFlow.value > 0)
@@ -1140,7 +1137,7 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
             backdrop = backdrop,
-            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxWidth().height(28.dp),
             thumbOnlyWhileSeeking = true,
             accentColor = MobileTheme.text,
             trackColorOverride = MobileTheme.text.copy(alpha = 0.14f),
@@ -1156,7 +1153,9 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
                 } else scrub = null
             }
         )
-        Text(
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(carFormatTime(shownMs), color = MobileTheme.text, style = TabularDigits, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(
                 when {
                     // Nothing played yet: the player still holds its 1 ms placeholder, so use the song's own length
                     shownMs == 0L && (durationMs > 1L || (song?.duration ?: 0L) > 0L) ->
@@ -1164,20 +1163,11 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
                     durationMs > 1L -> "-" + carFormatTime((durationMs - shownMs).coerceAtLeast(0))
                     else -> "Live"
                 },
-                color = MobileTheme.text.copy(alpha = 0.85f), fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1
-        )
+                color = MobileTheme.textSecondary, style = TabularDigits, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1
+            )
+        }
     }
 }
-
-/** Button sizes per transport style. [skip] = show the ±10 s buttons. */
-private class TransportSizes(
-    val height: Dp, val mode: Dp, val modeGlyph: Dp, val prevNext: Dp, val prevNextGlyph: Dp,
-    val skip: Dp, val skipGlyph: Dp, val play: Dp, val playGlyph: Dp, val showSkip: Boolean
-)
-
-private val DeckTransport = TransportSizes(84.dp, 48.dp, 24.dp, 56.dp, 38.dp, 48.dp, 26.dp, 76.dp, 42.dp, true)
-/** Video mode: slimmer, so more of the picture stays clear. */
-private val VideoTransport = TransportSizes(68.dp, 44.dp, 22.dp, 52.dp, 34.dp, 44.dp, 24.dp, 64.dp, 36.dp, true)
 
 private fun modeLook(mode: PlaybackMode): Triple<ImageVector, String, Boolean> = when (mode) {
     PlaybackMode.SHUFFLE -> Triple(Icons.Rounded.Shuffle, "Shuffle on", true)
@@ -1185,35 +1175,21 @@ private fun modeLook(mode: PlaybackMode): Triple<ImageVector, String, Boolean> =
     PlaybackMode.QUEUE -> Triple(Icons.Rounded.Repeat, "Playing in order", false)
 }
 
-/** Video-mode transport. */
+/** Video-mode transport: previous, ±10 s and next gathered round play. Glyphs only, straight on the picture. */
 @Composable
-private fun TransportRow(viewModel: MusicViewModel, isPlaying: Boolean, s: TransportSizes = DeckTransport) {
-    val mode by viewModel.playbackMode.collectAsState()
-    val (modeIcon, modeLabel, modeActive) = modeLook(mode)
-    Row(
-        Modifier.fillMaxWidth().height(s.height),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        CarIconButton(modeIcon, modeLabel, onClick = { viewModel.cyclePlaybackMode() }, size = s.mode, glyph = s.modeGlyph,
-            tint = if (modeActive) MobileTheme.accent else MobileTheme.textSecondary)
-        CarIconButton(Icons.Rounded.FastRewind, "Previous", onClick = { viewModel.playPreviousSong() }, size = s.prevNext, glyph = s.prevNextGlyph)
-        if (s.showSkip) {
-            CarIconButton(Icons.Rounded.Replay10, "Back 10 seconds", onClick = { viewModel.skipBackward10s() }, size = s.skip, glyph = s.skipGlyph, tint = MobileTheme.textSecondary)
-        }
+private fun VideoTransport(viewModel: MusicViewModel, isPlaying: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        CarIconButton(Icons.Rounded.FastRewind, "Previous", onClick = { viewModel.playPreviousSong() }, size = 44.dp, glyph = 28.dp)
+        CarIconButton(Icons.Rounded.Replay10, "Back 10 seconds", onClick = { viewModel.skipBackward10s() }, size = 44.dp, glyph = 24.dp)
         CarIconButton(
             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             if (isPlaying) "Pause" else "Play",
             onClick = { viewModel.togglePlayPause() },
-            size = s.play,
-            glyph = s.playGlyph,
-            active = true
+            size = 52.dp,
+            glyph = 40.dp
         )
-        if (s.showSkip) {
-            CarIconButton(Icons.Rounded.Forward10, "Forward 10 seconds", onClick = { viewModel.skipForward10s() }, size = s.skip, glyph = s.skipGlyph, tint = MobileTheme.textSecondary)
-        }
-        CarIconButton(Icons.Rounded.FastForward, "Next", onClick = { viewModel.playNextSong() }, size = s.prevNext, glyph = s.prevNextGlyph)
-        Spacer(Modifier.size(s.mode)) // balances the mode button so play/pause sits on the centre line
+        CarIconButton(Icons.Rounded.Forward10, "Forward 10 seconds", onClick = { viewModel.skipForward10s() }, size = 44.dp, glyph = 24.dp)
+        CarIconButton(Icons.Rounded.FastForward, "Next", onClick = { viewModel.playNextSong() }, size = 44.dp, glyph = 28.dp)
     }
 }
 
@@ -1334,16 +1310,26 @@ private fun VideoTopBar(viewModel: MusicViewModel, song: Song?, onClose: () -> U
     }
 }
 
-/** Video mode, bottom: the seek line with times, then the transport and Start radio. No panel behind it. */
+/** Video mode, bottom: the seek line, then the transport with play mode and radio at the screen edges. */
 @Composable
 private fun VideoControlDeck(viewModel: MusicViewModel, song: Song?, backdrop: Backdrop) {
     val isPlaying by viewModel.isPlaying.collectAsState()
+    val mode by viewModel.playbackMode.collectAsState()
+    val (modeIcon, modeLabel, modeActive) = modeLook(mode)
     Column(Modifier.fillMaxWidth()) {
         SeekSlider(viewModel, song, backdrop)
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { TransportRow(viewModel, isPlaying, VideoTransport) }
-            Spacer(Modifier.width(16.dp))
-            CarIconButton(Icons.Rounded.Podcasts, "Start radio", onClick = { viewModel.startRadioForCurrentSong() }, filled = false, glyph = 24.dp)
+        Spacer(Modifier.height(8.dp))
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            CarIconButton(
+                modeIcon, modeLabel, onClick = { viewModel.cyclePlaybackMode() }, size = 44.dp, glyph = 22.dp,
+                tint = if (modeActive) MobileTheme.accent else MobileTheme.text,
+                modifier = Modifier.align(Alignment.CenterStart).offset(x = (-11).dp)
+            )
+            VideoTransport(viewModel, isPlaying)
+            CarIconButton(
+                Icons.Rounded.Podcasts, "Start radio", onClick = { viewModel.startRadioForCurrentSong() },
+                size = 44.dp, glyph = 22.dp, modifier = Modifier.align(Alignment.CenterEnd).offset(x = 11.dp)
+            )
         }
     }
 }

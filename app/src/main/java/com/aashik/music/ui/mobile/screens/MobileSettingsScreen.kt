@@ -333,7 +333,6 @@ fun MobileSettingsScreen(
 
         // ─── SECTIONS CARRIED OVER FROM THE HEADUNIT SETTINGS ─────────────────
         item { MobilePlaybackSettingsCard(viewModel, backdrop) }
-        item { MobileSpeedVolumeSettingsCard(viewModel, backdrop) }
         item { MobileLibraryStorageSettingsCard(viewModel, backdrop) }
         item { MobileHeadunitSettingsCard(viewModel, backdrop) }
         item { MobileAboutSettingsCard(viewModel, backdrop) }

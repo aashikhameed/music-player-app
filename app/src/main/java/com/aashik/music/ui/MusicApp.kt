@@ -115,20 +115,6 @@ fun MusicApp() {
         }
     }
 
-    // Speed-compensated volume reads GPS speed, so ask for location only once it is switched on
-    val scvcMode by viewModel.scvcMode.collectAsState()
-    val locationLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { viewModel.setupLocationUpdates() }
-    LaunchedEffect(scvcMode > 0) {
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (scvcMode > 0 && !granted) {
-            locationLauncher.launch(
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            )
-        }
-    }
-
     // Sync only when songs are loaded
     LaunchedEffect(songs) {
         if (songs.isNotEmpty()) {

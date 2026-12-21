@@ -6,9 +6,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
-import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Bundle
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -508,22 +505,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _virtualSurroundMode = MutableStateFlow(eqPrefs.getInt("virtual_surround_mode", 0)) // 0: Off, 1: Cabin, 2: Wide
     val virtualSurroundMode: StateFlow<Int> = _virtualSurroundMode.asStateFlow()
 
-    // ── SCVC (Speed-Compensated Volume Control) ──
-    private val _scvcMode = MutableStateFlow(appPrefs.getInt("scvc_mode", 0)) // 0: Off, 1: Mild, 2: Moderate, 3: Dynamic
-    val scvcMode: StateFlow<Int> = _scvcMode.asStateFlow()
-
-    private val _currentSpeedKmh = MutableStateFlow(0f)
-    val currentSpeedKmh: StateFlow<Float> = _currentSpeedKmh.asStateFlow()
-
-    private val _scvcGainDb = MutableStateFlow(0f)
-    val scvcGainDb: StateFlow<Float> = _scvcGainDb.asStateFlow()
-
-    private val _testSpeedSimulation = MutableStateFlow(false)
-    val testSpeedSimulation: StateFlow<Boolean> = _testSpeedSimulation.asStateFlow()
-
-    private val _testSpeedKmh = MutableStateFlow(60f)
-    val testSpeedKmh: StateFlow<Float> = _testSpeedKmh.asStateFlow()
-
     // ── 4-Way Balance & Fader (Cabin Acoustic Grid) ──
     private val _balance = MutableStateFlow(eqPrefs.getFloat("eq_balance", 0.0f)) // -1.0 (Left) to +1.0 (Right)
     val balance: StateFlow<Float> = _balance.asStateFlow()
@@ -567,20 +548,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var sleepTimerJob: Job? = null
     private var completionHandler: ((Boolean) -> Unit)? = null
     private var usbReceiver: android.content.BroadcastReceiver? = null
-    private var locationManager: LocationManager? = null
-    private val locationListener = object : LocationListener {
-        override fun onLocationChanged(location: Location) {
-            if (!_testSpeedSimulation.value) {
-                val speed = if (location.hasSpeed()) (location.speed * 3.6f) else 0f
-                applySpeedUpdate(speed)
-            }
-        }
-        @Deprecated("Deprecated in Java")
-        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        override fun onProviderEnabled(provider: String) {}
-        override fun onProviderDisabled(provider: String) {}
-    }
-
     // ── Auto-Download Listened Tracks Setting ──
     private val _autoDownloadStreamTracks = MutableStateFlow(
         appPrefs.getBoolean("auto_download_streams", false)
@@ -747,11 +714,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         musicPlayer.setBalance(_balance.value)
         musicPlayer.setFader(_fader.value)
 
-        // Initialize SCVC
-        setupLocationUpdates()
-        val initialEffectiveSpeed = if (_testSpeedSimulation.value) _testSpeedKmh.value else _currentSpeedKmh.value
-        applySpeedUpdate(initialEffectiveSpeed)
-
         // ── Auto-scan on USB Flash Drive insertion ──
         try {
             val receiver = object : android.content.BroadcastReceiver() {
@@ -776,57 +738,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             kotlinx.coroutines.delay(3000)
             AppUpdateManager.checkForUpdates(application, silent = true)
-        }
-    }
-
-    fun setupLocationUpdates() {
-        val app = getApplication<Application>()
-        if (locationManager == null) {
-            locationManager = app.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        }
-        val lm = locationManager ?: return
-        val hasFine = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val hasCoarse = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (!hasFine && !hasCoarse) return
-
-        try {
-            lm.removeUpdates(locationListener)
-            if (_scvcMode.value > 0) {
-                if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1.0f, locationListener)
-                }
-                if (lm.isProviderEnabled(LocationManager.PASSIVE_PROVIDER)) {
-                    lm.requestLocationUpdates(LocationManager.PASSIVE_PROVIDER, 1000L, 1.0f, locationListener)
-                }
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun applySpeedUpdate(speedKmh: Float) {
-        val clampedSpeed = speedKmh.coerceAtLeast(0f)
-        _currentSpeedKmh.value = clampedSpeed
-        musicPlayer.setSpeedCompensation(clampedSpeed, _scvcMode.value)
-        _scvcGainDb.value = musicPlayer.getSpeedCompensationDb()
-    }
-
-    fun setScvcMode(mode: Int) {
-        _scvcMode.value = mode
-        appPrefs.edit().putInt("scvc_mode", mode).apply()
-        setupLocationUpdates()
-        val effectiveSpeed = if (_testSpeedSimulation.value) _testSpeedKmh.value else _currentSpeedKmh.value
-        applySpeedUpdate(effectiveSpeed)
-    }
-
-    fun setTestSpeedSimulation(enabled: Boolean) {
-        _testSpeedSimulation.value = enabled
-        val speed = if (enabled) _testSpeedKmh.value else _currentSpeedKmh.value
-        applySpeedUpdate(speed)
-    }
-
-    fun setTestSpeedKmh(speed: Float) {
-        _testSpeedKmh.value = speed
-        if (_testSpeedSimulation.value) {
-            applySpeedUpdate(speed)
         }
     }
 
@@ -1875,8 +1786,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        // Music videos are for streams, and only when the setting is on: no lookups (or cache entries) otherwise
-        if (song.isLocalVideo() || !song.isStream() || !_playVideoForStreams.value ||
+        // Looked up for streams and local audio alike, only while the setting is on: no lookups (or cache entries) otherwise
+        if (song.isLocalVideo() || !_playVideoForStreams.value ||
             appPrefs.getBoolean(NO_VIDEO_PREFIX + song.id, false)
         ) {
             _currentVideoId.value = null
@@ -1978,7 +1889,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun prefetchVideoQueue(seedVideoId: String, seedSong: Song) {
         // Only prefetch autoplay recommendations if user has no pending queue and isn't playing a multi-song playlist
-        if (_userQueue.value.isNotEmpty() || activePlaylist.size > 1) return
+        if (!seedSong.isStream() || _userQueue.value.isNotEmpty() || activePlaylist.size > 1) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val radioTracks = com.aashik.music.service.OnlineVideoResolver.fetchRadioQueue(seedVideoId)
@@ -2936,10 +2847,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         try {
             usbReceiver?.let { getApplication<Application>().unregisterReceiver(it) }
             usbReceiver = null
-        } catch (_: Exception) {}
-        try {
-            locationManager?.removeUpdates(locationListener)
-            locationManager = null
         } catch (_: Exception) {}
     }
 }

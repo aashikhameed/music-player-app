@@ -114,6 +114,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
 
     @Volatile
     private var isAudioSilencedForVideo: Boolean = false
+    private var nativeLoadSkipped = false // a track changed while the video owned audio
 
     // Equalizer preset definitions matching C++ AudioEqualizer DSP
     private val PRESET_GAINS = arrayOf(
@@ -596,7 +597,10 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
             val song = _currentSongFlow.value
             val pos = _positionFlow.value
             if (song != null) {
-                if (song.isStream()) {
+                if (nativeLoadSkipped) {
+                    // Both engines still hold the previous track: load this one (when paused, resume() does it)
+                    if (_isPlayingFlow.value) playResolving(song, false, pos)
+                } else if (song.isStream()) {
                     if (streamMediaPlayer != null) {
                         try {
                             audioManager.requestAudioFocus(focusRequest)
@@ -638,6 +642,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
             streamTickerJob?.cancel()
             streamTickerJob = null
             _isPlayingFlow.value = true
+            nativeLoadSkipped = true
         }
     }
 
@@ -676,8 +681,10 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         if (isAudioSilencedForVideo) {
             // Video mode handles playback via WebView; bypass native & streaming engines completely
             _isPlayingFlow.value = true
+            nativeLoadSkipped = true
             return
         }
+        nativeLoadSkipped = false
 
         try {
             val result = audioManager.requestAudioFocus(focusRequest)
@@ -1031,6 +1038,10 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
         }
         autoCrossfadeTriggeredPath = null // replaying a finished song must be able to finish again
         val current = _currentSongFlow.value ?: return // nothing loaded: don't report "playing"
+        if (nativeLoadSkipped) {
+            playResolving(current, false, _positionFlow.value)
+            return
+        }
         if (pendingResolve != null) {
             playResolving(current, isAutoCrossfade = false)
             return
@@ -1166,11 +1177,7 @@ class MusicPlayer(private val context: Context) : NativeAudioBridge.PlaybackList
 
     fun getVirtualSurroundMode(): Int = nativeBridge.getVirtualSurroundMode()
 
-    fun setSpeedCompensation(speedKmh: Float, mode: Int) {
-        nativeBridge.setSpeedCompensation(speedKmh, mode)
-    }
 
-    fun getSpeedCompensationDb(): Float = nativeBridge.getSpeedCompensationDb()
 
     fun setBalance(balance: Float) {
         nativeBridge.setBalance(balance)

@@ -64,12 +64,6 @@ Engineered and verified against automotive reference head units (1280×720 @ 160
 - **Queue Notification Badge**: Dock and bottom control strip display active queue badge showing total tracks waiting in line.
 - **Upcoming Playlist Preview**: Clear indicator displaying the next song in rotation once the manual queue finishes.
 
-### 🏎️ Speed-Compensated Volume Control (SCVC / Auto-Volume)
-- **Automatic Noise Compensation**: Automatically scales playback output gain dynamically based on vehicle GPS driving speed to overcome cabin wind, road, and engine noise.
-- **4 Compensation Curves**: Selectable modes: **Off**, **Mild (+3 dB)**, **Moderate (+5 dB)**, and **Dynamic (+7 dB)**.
-- **Sub-15 km/h Silence Threshold**: Prevents unnecessary volume swelling when idling at traffic lights or driving at parking speeds.
-- **Bench / Desk Test Simulation Mode**: Interactive speed slider allowing real-time DSP gain testing on emulator or workbench units without vehicle movement.
-
 ### 🎚️ 4-Way Balance & Fader Acoustic Grid
 - **Interactive 2D Cabin Soundstage Grid**: Touchpad and joystick interface to position audio focal point across Front/Rear and Left/Right vehicle quadrants.
 - **Quick Focal Presets**: Instant one-touch presets for **Center Stage**, **Driver Focus (LHD)**, **Driver Focus (RHD)**, **Front Stage**, and **Rear Lounge**.

@@ -21,7 +21,6 @@ Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL E
 - No decisions logged yet.
 
 ## Notes
-- perf: drop decorative borders (queue drawer, EQ, DSP card, touch pad); release 0.4.5
 - feat(car): collapsible, scrollable sidebar remembered across launches
 - chore: release 0.4.6
 - refactor: remove mobile specification documentation and migration audits
@@ -31,28 +30,29 @@ Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL E
 - feat(wear): trim radio genres list to popular genres
 - New feature: feat: two-row car HUD, Auto time-based theme, mobile video, video-mode controls and 6 MB APK budget [app/src/main/java/com/aashik/music/service/MusicPlayer.kt]
 - New feature: feat: car screensavers (ant clock nest, picker from HUD), radio language fix, HUD and library polish [app/src/main/cpp/audio/AudioPlayer.h]
+- New feature: feat: frogs and grasshoppers hop across the grass in the ant-clock screensaver [app/src/main/java/com/aashik/music/ui/car/glass/CarScreensaver.kt]
 
 ## Key files
 - `app/build.gradle.kts`
 - `wear/src/main/java/com/aashik/music/wear/player/WearMusicPlayer.kt`
 - `app/src/main/java/com/aashik/music/viewmodel/MusicViewModel.kt`
+- `layout.md`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarNowPlaying.kt`
 - `wear/src/main/java/com/aashik/music/wear/presentation/WearMainActivity.kt`
 - `README.md`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarGlassApp.kt`
-- `layout.md`
 - `app/src/main/java/com/aashik/music/ui/mobile/glass/MobileGlassNowPlaying.kt`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarSidebar.kt`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarLibraryPane.kt`
 - `app/src/main/java/com/aashik/music/service/StreamDownloadManager.kt`
-- `wear/src/main/java/com/aashik/music/wear/presentation/search/WearSearchScreen.kt`
 - `wear/src/main/java/com/aashik/music/wear/presentation/player/WearNowPlayingScreen.kt`
+- `wear/src/main/java/com/aashik/music/wear/presentation/search/WearSearchScreen.kt`
 - `wear/build.gradle.kts`
 - `wear/src/main/java/com/aashik/music/wear/online/WearOnlineRepository.kt`
 - `app/src/main/java/com/aashik/music/ui/AlbumArtImage.kt`
-- `app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png`
 - `app/src/main/res/mipmap-hdpi/ic_launcher_round.png`
-- `app/src/main/res/mipmap-xhdpi/ic_launcher.png`
+- `app/src/main/java/com/aashik/music/ui/mobile/screens/MobilePlaylistScreen.kt`
+- `app/src/main/java/com/aashik/music/ui/mobile/glass/MobileGlassSearchBar.kt`
 
 ## Open questions
 - None logged yet.

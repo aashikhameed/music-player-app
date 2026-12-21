@@ -573,15 +573,32 @@ private fun NestSky(day: Boolean, low: LowPower, settled: () -> Boolean, modifie
     val paint = remember { android.graphics.Paint().apply { strokeWidth = 1.4f; strokeCap = android.graphics.Paint.Cap.ROUND; isAntiAlias = false } }
     val drizzle = if (day) Color(0xFFEAF2FA).copy(alpha = 0.38f) else Color(0xFFA9C4E8).copy(alpha = 0.30f)
     val cloudBase = if (day) Color(0xFFDCE4EC) else Color(0xFF243247)
+    // One opaque cloud sprite (baked off the main thread); each cloud is a single scaled blit with its fade as alpha
+    var cloud by remember { androidx.compose.runtime.mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(day) {
+        cloud = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val b = ImageBitmap(142, 48)
+            androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+                androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
+                androidx.compose.ui.graphics.Canvas(b), Size(142f, 48f)
+            ) {
+                drawOval(cloudBase, Offset(1f, 17f), Size(140f, 28f))
+                drawOval(cloudBase, Offset(33f, 0f), Size(76f, 34f))
+                drawOval(cloudBase, Offset(77f, 6f), Size(60f, 28f))
+            }
+            b
+        }
+    }
     Canvas(modifier.fillMaxWidth().fillMaxHeight(NEST_SURFACE).graphicsLayer().onSizePx { ww, hh -> w = ww; h = hh }) {
         tick.intValue
         for (i in 0 until nc) {   // visible part of a slow sine: each cloud fades out and back in as it drifts
             val a = (kotlin.math.sin(TWO_PI * (clockS / cper[i] + cph[i])) * 1.4f + 0.35f).coerceIn(0f, 1f) * (if (day) 0.92f else 0.85f)
             if (a < 0.02f) continue
-            val x = cx[i]; val y = h * cyf[i]; val k = csc[i]; val c = cloudBase.copy(alpha = a)
-            drawOval(c, Offset(x - 70f * k, y - 9f * k), Size(140f * k, 28f * k))
-            drawOval(c, Offset(x - 38f * k, y - 26f * k), Size(76f * k, 34f * k))
-            drawOval(c, Offset(x + 6f * k, y - 20f * k), Size(60f * k, 28f * k))
+            val cl = cloud ?: continue
+            val x = cx[i]; val y = h * cyf[i]; val k = csc[i]
+            drawImage(cl, androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(142, 48),
+                androidx.compose.ui.unit.IntOffset((x - 71f * k).toInt(), (y - 26f * k).toInt()),
+                androidx.compose.ui.unit.IntSize((142f * k).toInt(), (48f * k).toInt()), alpha = a)
         }
         critter.sheet?.let { sh ->
             val cr = critter; val sz = cr.size

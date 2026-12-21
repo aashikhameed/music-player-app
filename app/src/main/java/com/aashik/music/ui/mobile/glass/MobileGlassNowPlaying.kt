@@ -345,10 +345,10 @@ private fun UpperArea(
     modifier: Modifier
 ) {
     val compact = pane != NowPlayingPane.PLAYER
-    // Music video in place of the cover, for streams that have one (Settings → Play Music Videos)
+    // Music video in place of the cover, for songs that have one (Settings → Play Music Videos)
     val playVideo by viewModel.playVideoForStreams.collectAsState()
     val videoId by viewModel.currentVideoId.collectAsState()
-    val showVideo = playVideo && !videoId.isNullOrBlank() && song?.isStream() == true
+    val showVideo = playVideo && !videoId.isNullOrBlank()
     // 0 = hero, 1 = compact header
     val t by animateFloatAsState(
         targetValue = if (compact) 1f else 0f,

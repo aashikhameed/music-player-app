@@ -231,7 +231,7 @@ fun MobilePlaybackSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
 
         ToggleRow(
             "Play Music Videos",
-            "Shows the music video instead of artwork when a stream has one",
+            "Shows the music video instead of artwork when the song has one",
             playVideo,
             backdrop
         ) { viewModel.setPlayVideoForStreams(it) }
@@ -240,49 +240,6 @@ fun MobilePlaybackSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
             RowLabel("Maximum Video Quality", "Resolution cap for smooth streaming")
             ChipRow(listOf("360p", "480p", "720p", "1080p"), maxQuality, { it }) {
                 viewModel.setMaxVideoQuality(it)
-            }
-        }
-    }
-}
-
-// ─── SPEED-COMPENSATED VOLUME ─────────────────────────────────────────────────
-@Composable
-fun MobileSpeedVolumeSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
-    val mode by viewModel.scvcMode.collectAsState()
-    val gainDb by viewModel.scvcGainDb.collectAsState()
-    val speed by viewModel.currentSpeedKmh.collectAsState()
-    val simulate by viewModel.testSpeedSimulation.collectAsState()
-    val testSpeed by viewModel.testSpeedKmh.collectAsState()
-    val effectiveSpeed = if (simulate) testSpeed else speed
-
-    SettingsCard("SPEED VOLUME (SCVC)", backdrop) {
-        RowLabel(
-            "Speed-Compensated Volume",
-            when (mode) {
-                0 -> "Off — raises volume at highway speeds (Mild +3, Moderate +5, Dynamic +7 dB)"
-                else -> "${effectiveSpeed.roundToInt()} km/h  •  +${"%.1f".format(gainDb)} dB now"
-            }
-        )
-        ChipRow(
-            listOf(0, 1, 2, 3), mode,
-            { listOf("Off", "Mild", "Moderate", "Dynamic")[it] }
-        ) { viewModel.setScvcMode(it) }
-
-        if (mode > 0) {
-            ToggleRow(
-                "Simulate Vehicle Speed",
-                "Test the volume curve without driving",
-                simulate,
-            backdrop
-            ) { viewModel.setTestSpeedSimulation(it) }
-            if (simulate) {
-                LiquidSlider(
-                    value = testSpeed,
-                    onValueChange = { viewModel.setTestSpeedKmh(it) },
-                    valueRange = 0f..160f,
-                    backdrop = backdrop,
-                    keyStep = SettingsSliderKeyStep
-                )
             }
         }
     }

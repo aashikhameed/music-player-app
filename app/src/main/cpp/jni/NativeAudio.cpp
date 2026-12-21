@@ -289,19 +289,6 @@ Java_com_aashik_music_nativeaudio_NativeAudioBridge_getVirtualSurroundMode(
 }
 
 JNIEXPORT void JNICALL
-Java_com_aashik_music_nativeaudio_NativeAudioBridge_setSpeedCompensation(
-    JNIEnv* env, jobject thiz, jfloat speedKmh, jint mode) {
-    audio::AudioPlayer::getInstance().getEqualizer().setSpeedCompensation(speedKmh, mode);
-    audio::AudioPlayer::getInstance().syncEqualizer();
-}
-
-JNIEXPORT jfloat JNICALL
-Java_com_aashik_music_nativeaudio_NativeAudioBridge_getSpeedCompensationDb(
-    JNIEnv* env, jobject thiz) {
-    return static_cast<jfloat>(audio::AudioPlayer::getInstance().getEqualizer().getSpeedCompensationDb());
-}
-
-JNIEXPORT void JNICALL
 Java_com_aashik_music_nativeaudio_NativeAudioBridge_setBalance(
     JNIEnv* env, jobject thiz, jfloat balance) {
     audio::AudioPlayer::getInstance().getEqualizer().setBalance(balance);

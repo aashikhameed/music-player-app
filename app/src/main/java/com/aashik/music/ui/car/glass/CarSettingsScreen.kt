@@ -48,7 +48,6 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -79,7 +78,6 @@ import com.aashik.music.ui.mobile.screens.MobileAboutSettingsCard
 import com.aashik.music.ui.mobile.screens.MobileHeadunitSettingsCard
 import com.aashik.music.ui.mobile.screens.MobileLibraryStorageSettingsCard
 import com.aashik.music.ui.mobile.screens.MobilePlaybackSettingsCard
-import com.aashik.music.ui.mobile.screens.MobileSpeedVolumeSettingsCard
 import com.aashik.music.viewmodel.MusicViewModel
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -96,7 +94,6 @@ private val CarFlatCardGlass = LiquidGlassConfig(
 private enum class CarSettingsSection(val label: String, val icon: ImageVector) {
     APPEARANCE("Appearance", Icons.Rounded.Palette),
     PLAYBACK("Playback", Icons.Rounded.PlayCircle),
-    DRIVING("Driving & Volume", Icons.Rounded.Speed),
     HEADUNIT("Headunit", Icons.Rounded.DirectionsCar),
     LIBRARY("Library & Storage", Icons.Rounded.LibraryMusic),
     AUDIO("Equalizer & Audio", Icons.Rounded.GraphicEq),
@@ -203,7 +200,6 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
                                 item { AntDensityCard(viewModel) }
                             }
                             CarSettingsSection.PLAYBACK -> item { CarScaledText { MobilePlaybackSettingsCard(viewModel, backdrop) } }
-                            CarSettingsSection.DRIVING -> item { CarScaledText { MobileSpeedVolumeSettingsCard(viewModel, backdrop) } }
                             CarSettingsSection.HEADUNIT -> {
                                 item { OrientationCard(viewModel) }
                                 item { DriveSideCard(viewModel) }
