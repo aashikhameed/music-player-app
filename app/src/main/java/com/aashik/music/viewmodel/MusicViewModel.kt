@@ -119,6 +119,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val folders: StateFlow<List<MusicFolder>> = _folders.asStateFlow()
 
     val positionFlow: StateFlow<Long> = musicPlayer.positionFlow
+    /** Loudness (0..1) of the audio leaving the native engine right now; polled by the beat animation. */
+    fun outputLevel(): Float = runCatching { com.aashik.music.nativeaudio.NativeAudioBridge.instance.getOutputLevel() }.getOrDefault(0f)
     val durationFlow: StateFlow<Long> = musicPlayer.durationFlow
 
     private val _searchQuery = MutableStateFlow("")
@@ -300,6 +302,25 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val isAutomotiveDevice = application.packageManager.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)
     private val _autoHudEnabled = MutableStateFlow(appPrefs.getBoolean("auto_hud_enabled", isAutomotiveDevice))
     val autoHudEnabled: StateFlow<Boolean> = _autoHudEnabled.asStateFlow()
+
+    // ── Screensavers (car): opened from the HUD icon; the one shown last is remembered ──
+    private val _screensaverStyle = MutableStateFlow(
+        runCatching {
+            com.aashik.music.ui.car.glass.ScreensaverStyle.valueOf(
+                appPrefs.getString("screensaver_style", null) ?: com.aashik.music.ui.car.glass.ScreensaverStyle.ANTCLOCK.name
+            )
+        }.getOrDefault(com.aashik.music.ui.car.glass.ScreensaverStyle.ANTCLOCK)
+    )
+    val screensaverStyle: StateFlow<com.aashik.music.ui.car.glass.ScreensaverStyle> = _screensaverStyle.asStateFlow()
+    fun setScreensaverStyle(style: com.aashik.music.ui.car.glass.ScreensaverStyle) {
+        if (_screensaverStyle.value == style) return
+        _screensaverStyle.value = style
+        appPrefs.edit().putString("screensaver_style", style.name).apply()
+    }
+    private val _isScreensaverPicker = MutableStateFlow(false)
+    val isScreensaverPicker: StateFlow<Boolean> = _isScreensaverPicker.asStateFlow()
+    fun openScreensaverPicker() { _isScreensaverPicker.value = true }
+    fun closeScreensaverPicker() { _isScreensaverPicker.value = false }
 
     private val _hideBottomBar = MutableStateFlow(appPrefs.getBoolean("hide_bottom_bar", false))
     val hideBottomBar: StateFlow<Boolean> = _hideBottomBar.asStateFlow()
@@ -1362,30 +1383,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val RADIO_FIRST_BATCH = 6
+    private var radioSeedId: String? = null
+
     fun startRadioForSong(seedSong: Song) {
         if (_playbackMode.value == PlaybackMode.SHUFFLE) {
             _playbackMode.value = PlaybackMode.QUEUE
             _isShuffleOn.value = false
             appPrefs.edit().putString("playback_mode", PlaybackMode.QUEUE.name).apply()
         }
+        // One radio per seed: play(), next/previous and the queue all funnel here, so ignore repeats while it loads
+        if (radioJob?.isActive == true && radioSeedId == seedSong.id) return
+        radioSeedId = seedSong.id
         radioJob?.cancel()
         radioJob = viewModelScope.launch {
             _isRadioLoading.value = true
             OnlineStreamRepository.resetActiveStation()
             val genre = _selectedRadioCategory.value?.title
                 ?: OnlineStreamRepository.getSongGenre(seedSong)
-            _activeRadioStationName.value = if (genre != null) "Radio: $genre • ${seedSong.title}" else "Radio: ${seedSong.title}"
+            val stationLabel = if (genre != null) "Radio: $genre • ${seedSong.title}" else "Radio: ${seedSong.title}"
             try {
-                // Clear any manual user queue so the radio station replaces the current queue
-                _userQueue.value = emptyList()
-
-                // If the seed song isn't already playing or is paused, start playing it
+                // Seed starts immediately; the old queue and the radio label stay until tracks arrive
                 if (_currentSong.value?.id != seedSong.id || !_isPlaying.value) {
                     play(seedSong, playlist = listOf(seedSong))
                 }
 
-                // Fetch authentic algorithmic radio tracks for this seed song in the EXACT SAME GENRE
-                val radioTracks = OnlineStreamRepository.getRadioTracksForSong(seedSong, targetGenre = genre, limit = 15)
+                // Small first batch so the radio shows up fast; the rest is appended in the background below
+                val radioTracks = OnlineStreamRepository.getRadioTracksForSong(seedSong, targetGenre = genre, limit = RADIO_FIRST_BATCH)
                 val resolvedTracks = if (radioTracks.isNotEmpty()) {
                     radioTracks
                 } else if (genre != null && genre.isNotBlank()) {
@@ -1393,6 +1417,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     emptyList()
                 }
+                if (resolvedTracks.isEmpty()) {
+                    // Nothing found: keep what was playing and don't claim a radio is active
+                    _activeRadioStationName.value = null
+                    return@launch
+                }
+                _activeRadioStationName.value = stationLabel
+                _userQueue.value = emptyList()
 
                 val fullQueue = ArrayList<Song>(1 + resolvedTracks.size)
                 fullQueue.add(seedSong)
@@ -1417,11 +1448,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val queue = activePlaylist
                 val startIndex = queue.indexOfFirst { it.id == seedSong.id }.coerceAtLeast(0)
                 musicPlayer.setPlaylist(queue, startIndex)
+                // Fill the rest of the station from the candidate pool without blocking playback
+                refillStreamingQueue(seedSong)
 
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w("MusicViewModel", "startRadioForSong error: ${e.message}")
             } finally {
-                _isRadioLoading.value = false
+                // A cancelled older job must not clear the spinner of the newer one
+                if (radioJob === coroutineContext[kotlinx.coroutines.Job]) _isRadioLoading.value = false
             }
         }
     }

@@ -161,6 +161,7 @@ fun CarGlassApp(viewModel: MusicViewModel) {
     // ─── Inactivity → Auto HUD (any touch resets the timer) ─────────────────────
     val userInteractionChannel = remember { Channel<Unit>(Channel.CONFLATED) }
     AutoHudInactivityWatcher(viewModel = viewModel, userInteractionChannel = userInteractionChannel)
+    val screensaverPicker by viewModel.isScreensaverPicker.collectAsState()
 
     var isSearchOpen by remember { mutableStateOf(false) }
     var songForActions by remember { mutableStateOf<Song?>(null) }
@@ -173,11 +174,12 @@ fun CarGlassApp(viewModel: MusicViewModel) {
     // ─── System Back: closes the top-most layer first (dialogs → queue → equalizer →
     // settings → Now Playing), then the library drill-downs as on the legacy headunit ──
     BackHandler(
-        enabled = songToDelete != null || songForActions != null || isQueueOpen || isEqualizerOpen ||
+        enabled = screensaverPicker || songToDelete != null || songForActions != null || isQueueOpen || isEqualizerOpen ||
             isDriveModeOpen || isSettingsOpen || isSearchOpen ||
             (selectedTab == LibraryTab.FOLDERS && selectedFolder != null) || selectedTab == LibraryTab.RADIO
     ) {
         when {
+            screensaverPicker -> viewModel.closeScreensaverPicker()
             songToDelete != null -> songToDelete = null
             songForActions != null -> songForActions = null
             isQueueOpen -> viewModel.closeQueue()
@@ -340,6 +342,11 @@ fun CarGlassApp(viewModel: MusicViewModel) {
                 surfaceColor = MobileTheme.panel,
                 modifier = Modifier.widthIn(max = 560.dp) // phone dialog would otherwise span the 1280 dp screen
             )
+
+            // ─── SCREENSAVERS: opened from the HUD icon, swipe to browse ───────────────
+            AnimatedVisibility(visible = screensaverPicker, enter = fadeIn(tween(250)), exit = fadeOut(tween(200))) {
+                CarScreensaverPicker(viewModel = viewModel, albumArt = heroArt ?: thumbArt, onClose = { viewModel.closeScreensaverPicker() })
+            }
         }
     }
 }

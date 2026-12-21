@@ -235,6 +235,20 @@ void OpenSLESPlayer::enqueueNextBufferLocked(SLAndroidSimpleBufferQueueItf bq) {
                        mSampleRate,
                        mChannelCount);
 
+    // Cheap loudness tap for the beat animation: every 4th sample of the processed chunk
+    {
+        const int16_t* pcm = reinterpret_cast<const int16_t*>(currentBuffer);
+        const size_t n = QUEUE_BUFFER_SIZE / sizeof(int16_t);
+        float acc = 0.0f;
+        size_t count = 0;
+        for (size_t i = 0; i < n; i += 4, ++count) {
+            const float v = static_cast<float>(pcm[i]) * (1.0f / 32768.0f);
+            acc += v * v;
+        }
+        const float rms = count ? std::sqrt(acc / static_cast<float>(count)) : 0.0f;
+        mOutputLevel.store(bytesRead > 0 ? rms : 0.0f, std::memory_order_relaxed);
+    }
+
     (*bq)->Enqueue(bq, currentBuffer, QUEUE_BUFFER_SIZE);
 }
 

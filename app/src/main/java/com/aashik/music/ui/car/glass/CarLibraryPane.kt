@@ -165,7 +165,8 @@ internal fun CarLibraryPane(
                         contentDescription = "Search songs",
                         onClick = onOpenSearch,
                         filled = true,
-                        glyph = 24.dp
+                        size = 44.dp,
+                        glyph = 22.dp
                     )
                 }
             }
@@ -263,7 +264,7 @@ private fun TitleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(96.dp)
+            .height(68.dp)
             .padding(start = if (onBack != null) 12.dp else CarDims.ContentGutter, end = CarDims.ContentGutter),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -275,14 +276,14 @@ private fun TitleRow(
             Text(
                 text = title,
                 color = MobileTheme.text,
-                fontSize = 34.sp,
-                lineHeight = 40.sp,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = (-0.5).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(text = subtitle, color = MobileTheme.textSecondary, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1)
+            Text(text = subtitle, color = MobileTheme.textSecondary, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
         }
         Spacer(Modifier.width(16.dp))
         if (isSearchOpen) {

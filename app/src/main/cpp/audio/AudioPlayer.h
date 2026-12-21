@@ -61,6 +61,7 @@ public:
     void setListener(AudioPlayerListener listener);
     PlaylistManager& getPlaylistManager() { return mPlaylistManager; }
     AudioEqualizer& getEqualizer() { return mOutputPlayer->getEqualizer(); }
+    float getOutputLevel() const { return mOutputPlayer ? mOutputPlayer->getOutputLevel() : 0.0f; }
     void syncEqualizer() {}
 
 private:

@@ -30,11 +30,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import android.graphics.Bitmap
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.ui.graphics.FilterQuality
@@ -106,6 +108,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -303,13 +308,34 @@ private fun NowPlayingBody(
     onSongActions: (Song) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(modifier) {
-        Box(Modifier.fillMaxWidth().height(HudBarHeight)) {
+    Box(modifier) {
+        AnimatedContent(
+            targetState = pane,
+            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(140)) },
+            // Switching Lyrics ⇄ Queue keeps the pane (and its header); only player ⇄ pane cross-fades
+            contentKey = { it == CarPane.NONE },
+            label = "npBody",
+            modifier = Modifier.fillMaxSize().padding(top = HudBarHeight + 12.dp)
+        ) { p ->
+            if (p == CarPane.NONE) {
+                Player(viewModel, song, albumArt, isPlaying, onSongActions, Modifier.fillMaxSize())
+            } else {
+                HudPane(viewModel, p, song, albumArt, onClosePane = { onTogglePane(p) }, onSongActions = onSongActions, modifier = Modifier.fillMaxSize())
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(HudBarHeight).align(Alignment.TopStart)) {
             CarIconButton(
                 Icons.Rounded.ArrowBackIosNew, "Close Now Playing", onClick = onClose,
                 size = HudBarHeight, glyph = 24.dp, modifier = Modifier.align(Alignment.CenterStart).offset(x = -(HudBarHeight - 24.dp) / 2)
             )
-            HudRadioButton(viewModel, Modifier.align(Alignment.CenterStart).padding(start = HudBarHeight - 10.dp))
+            // Fixed x positions (absolute), so the bar never shifts with the content below
+            Box(Modifier.align(Alignment.CenterStart).offset(x = HudBarHeight - 10.dp)) { HudRadioButton(viewModel) }
+            Box(Modifier.align(Alignment.CenterStart).offset(x = HudBarHeight * 2 - 6.dp)) {
+                CarIconButton(
+                    Icons.Rounded.AutoAwesome, "Screensavers", onClick = { viewModel.openScreensaverPicker() },
+                    size = HudBarHeight, glyph = 26.dp, tint = MobileTheme.text.copy(alpha = 0.6f)
+                )
+            }
             CarClock(fontSize = 20f, modifier = Modifier.align(Alignment.Center))
             Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (song != null) DownloadButton(viewModel, song, size = HudBarHeight, glyph = 26.dp, filled = false)
@@ -318,20 +344,6 @@ private fun NowPlayingBody(
             }
         }
 
-        AnimatedContent(
-            targetState = pane,
-            transitionSpec = { fadeIn(tween(220, delayMillis = 60)) togetherWith fadeOut(tween(140)) },
-            // Switching Lyrics ⇄ Queue keeps the pane (and its header); only player ⇄ pane cross-fades
-            contentKey = { it == CarPane.NONE },
-            label = "npBody",
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)
-        ) { p ->
-            if (p == CarPane.NONE) {
-                Player(viewModel, song, albumArt, isPlaying, onSongActions, Modifier.fillMaxSize())
-            } else {
-                HudPane(viewModel, p, song, albumArt, onClosePane = { onTogglePane(p) }, onSongActions = onSongActions, modifier = Modifier.fillMaxSize())
-            }
-        }
     }
 }
 
@@ -687,7 +699,7 @@ private fun HudTransport(viewModel: MusicViewModel, isPlaying: Boolean, keys: Hu
         CarIconButton(
             if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             if (isPlaying) "Pause" else "Play",
-            onClick = { viewModel.togglePlayPause() }, size = keys.play, glyph = keys.play * 0.55f, active = true
+            onClick = { viewModel.togglePlayPause() }, size = keys.play, glyph = keys.play * 0.95f
         )
         CarIconButton(Icons.Rounded.FastForward, "Next", onClick = { viewModel.playNextSong() }, size = keys.skip, glyph = keys.skip * 0.66f)
         CarIconButton(Icons.Rounded.Forward10, "Forward 10 seconds", onClick = { viewModel.skipForward10s() }, size = keys.seek, glyph = keys.seek * 0.6f, tint = dim)

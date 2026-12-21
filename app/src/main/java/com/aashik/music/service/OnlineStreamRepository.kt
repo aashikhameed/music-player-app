@@ -3,7 +3,10 @@ package com.aashik.music.service
 import android.util.Log
 import com.aashik.music.model.Song
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
@@ -51,7 +54,27 @@ object OnlineStreamRepository {
     @Volatile
     private var genreSearchPage = 1
 
+    /** Language of the station's seed (e.g. "tamil"); every track of the station must match it. */
+    @Volatile
+    private var activeRadioLanguage: String? = null
+
+    private val KNOWN_LANGUAGES = setOf(
+        "tamil", "hindi", "telugu", "malayalam", "kannada", "english", "punjabi", "bengali", "marathi",
+        "gujarati", "bhojpuri", "urdu", "haryanvi", "rajasthani", "odia", "assamese", "korean", "spanish"
+    )
+
+    private fun languageOf(song: Song): String? =
+        getSongGenre(song)?.trim()?.lowercase()?.takeIf { it in KNOWN_LANGUAGES }
+
+    /** True when the station has a language and this track is known to be in a different one. */
+    private fun languageMismatch(song: Song): Boolean {
+        val want = activeRadioLanguage ?: return false
+        val have = languageOf(song) ?: return false
+        return have != want
+    }
+
     fun resetActiveStation() {
+        activeRadioLanguage = null
         activeStationId = null
         genreSearchPage = 1
         radioCandidatePool.clear()
@@ -528,7 +551,7 @@ object OnlineStreamRepository {
                     artworkUrl = artUrl
                 )
                 val playableSong = resolvePlayableSong(unplayableSong)
-                if (playableSong.isDirectPlayable()) {
+                if (playableSong.isDirectPlayable() && !languageMismatch(playableSong)) {
                     val finalAlbum = cleanAlbum(playableSong.album)
                     val isFinalGeneric = finalAlbum.isBlank() || finalAlbum == "streaming single" || finalAlbum == "single" || finalAlbum == "unknown" || finalAlbum == "online music"
                     if (!isFinalGeneric && (perAlbum[finalAlbum] ?: 0) >= 1) {
@@ -561,7 +584,7 @@ object OnlineStreamRepository {
         val batchPerArtist = mutableMapOf<String, Int>()
         for (parsed in rawStationSongs) {
             val normTitle = normalisedTitle(parsed.title)
-            if (normTitle.isBlank() || sessionPlayedTitles.contains(normTitle)) continue
+            if (normTitle.isBlank() || sessionPlayedTitles.contains(normTitle) || languageMismatch(parsed)) continue
             val candAlbum = cleanAlbum(parsed.album)
             val isGeneric = candAlbum.isBlank() || candAlbum == "streaming single" || candAlbum == "single" || candAlbum == "unknown" || candAlbum == "online music"
             if (!isGeneric && (batchPerAlbum[candAlbum] ?: 0) >= 1) continue
@@ -606,6 +629,7 @@ object OnlineStreamRepository {
             if (normTitle.isBlank()) return false
             if (seenIds.contains(cand.id) || seenTitles.contains(normTitle) || sessionPlayedTitles.contains(normTitle)) return false
             if (isSameRecording(seedSong.title, seedSong.artist, cand.title, cand.artist)) return false
+            if (languageMismatch(cand)) return false
 
             // Strict Movie/Album Diversity Filter
             val candAlbum = cleanAlbum(cand.album)
@@ -665,6 +689,13 @@ object OnlineStreamRepository {
                 if (seedSong.artist.contains("•") && artistPrefix.isNotBlank()) artistPrefix else null
             }
 
+        // Lock the station to the seed's language so every later batch (refill, next/previous) stays in it
+        if (activeRadioLanguage == null) {
+            activeRadioLanguage = genre?.trim()?.lowercase()?.takeIf { it in KNOWN_LANGUAGES }
+                ?: languageOf(seedSong)
+                ?: runCatching { languageOf(resolvePlayableSong(seedSong)) }.getOrNull()
+        }
+
         // Tier 1: RDAMVM Radio Queue (Primary Acoustic & Vibe Similarity Engine)
         val ytVideoId: String? = when {
             seedSong.id.startsWith("online_yt_") -> seedSong.id.removePrefix("online_yt_")
@@ -680,49 +711,48 @@ object OnlineStreamRepository {
                 val radioTracks = OnlineVideoResolver.fetchRadioQueue(ytVideoId)
                 radioCandidatePool.clear()
 
+                // Cheap filters first (no network), then resolve stream URLs in parallel and
+                // accept in the original order so the radio keeps its ranking.
+                val pending = ArrayList<OnlineVideoResolver.OnlineRadioTrack>(limit + 4)
+                val pendingTitles = HashSet<String>()
                 for (track in radioTracks) {
                     val normTitle = normalisedTitle(track.title)
                     if (normTitle.isBlank()) continue
                     if (isSameRecording(seedSong.title, seedSong.artist, track.title, track.artist)) continue
-                    if (sessionPlayedTitles.contains(normTitle) || seenTitles.contains(normTitle)) continue
-
+                    if (sessionPlayedTitles.contains(normTitle) || seenTitles.contains(normTitle) || !pendingTitles.add(normTitle)) continue
                     val candAlbum = cleanAlbum(track.album)
                     val isGenericAlbum = candAlbum.isBlank() || candAlbum == "streaming single" || candAlbum == "single" || candAlbum == "unknown" || candAlbum == "online music"
-                    if (!isGenericAlbum && seedCleanAlbum.isNotBlank() && candAlbum == seedCleanAlbum) {
-                        continue
-                    }
-
-                    val artists = artistSet(track.artist)
-                    val key = artists.minOrNull()
-                    if (key != null) {
-                        val played = perArtist[key] ?: 0
-                        if (played >= 2) continue
-                    }
-
-                    if (filtered.size < limit) {
-                        val artUrl = track.thumbnailUrl ?: ""
-                        val unplayableSong = Song(
-                            id = "online_yt_${track.videoId}",
-                            title = track.title,
-                            artist = track.artist,
-                            album = track.album,
-                            path = "$VIDEO_WATCH_URL${track.videoId}",
-                            duration = track.durationMs,
-                            artworkUrl = artUrl
-                        )
-                        val playableSong = resolvePlayableSong(unplayableSong)
-                        if (playableSong.isDirectPlayable() && shouldAccept(playableSong)) {
-                            markAccepted(playableSong, genre)
-                            val finalArt = playableSong.artworkUrl?.takeIf { it.isNotBlank() } ?: artUrl
-                            if (!finalArt.isNullOrBlank()) {
-                                com.aashik.music.cache.AlbumArtCache.registerStreamArtwork(playableSong.path, finalArt)
-                                com.aashik.music.cache.AlbumArtCache.registerStreamArtwork(unplayableSong.path, finalArt)
-                                com.aashik.music.cache.AlbumArtCache.registerStreamArtwork(unplayableSong.id, finalArt)
+                    if (!isGenericAlbum && seedCleanAlbum.isNotBlank() && candAlbum == seedCleanAlbum) continue
+                    if (pending.size < limit + 4) pending.add(track) else radioCandidatePool.offer(track)
+                }
+                val gate = kotlinx.coroutines.sync.Semaphore(4)
+                val resolved = kotlinx.coroutines.coroutineScope {
+                    pending.map { track ->
+                        async {
+                            gate.withPermit {
+                                val unplayable = Song(
+                                    id = "online_yt_${track.videoId}", title = track.title, artist = track.artist,
+                                    album = track.album, path = "$VIDEO_WATCH_URL${track.videoId}",
+                                    duration = track.durationMs, artworkUrl = track.thumbnailUrl ?: ""
+                                )
+                                unplayable to runCatching { resolvePlayableSong(unplayable) }.getOrDefault(unplayable)
                             }
-                        } else if (!playableSong.isDirectPlayable()) {
-                            radioCandidatePool.offer(track)
                         }
-                    } else {
+                    }.awaitAll()
+                }
+                for ((i, pair) in resolved.withIndex()) {
+                    val (unplayableSong, playableSong) = pair
+                    val track = pending[i]
+                    if (filtered.size >= limit) { radioCandidatePool.offer(track); continue }
+                    if (playableSong.isDirectPlayable() && shouldAccept(playableSong)) {
+                        markAccepted(playableSong, genre)
+                        val finalArt = playableSong.artworkUrl?.takeIf { it.isNotBlank() } ?: unplayableSong.artworkUrl.orEmpty()
+                        if (finalArt.isNotBlank()) {
+                            com.aashik.music.cache.AlbumArtCache.registerStreamArtwork(playableSong.path, finalArt)
+                            com.aashik.music.cache.AlbumArtCache.registerStreamArtwork(unplayableSong.path, finalArt)
+                            com.aashik.music.cache.AlbumArtCache.registerStreamArtwork(unplayableSong.id, finalArt)
+                        }
+                    } else if (!playableSong.isDirectPlayable()) {
                         radioCandidatePool.offer(track)
                     }
                 }

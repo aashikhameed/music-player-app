@@ -57,6 +57,8 @@ class NativeAudioBridge private constructor() {
     external fun seek(positionMs: Long): Int
     external fun getCurrentPosition(): Long
     external fun getDuration(): Long
+    /** RMS loudness (0..1) of the audio being output right now; lock-free read for the beat animation. */
+    external fun getOutputLevel(): Float
     external fun setVolume(volume: Float)
     external fun setCrossfadeDuration(seconds: Float)
     external fun getPlaybackState(): Int

@@ -21,7 +21,6 @@ Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL E
 - No decisions logged yet.
 
 ## Notes
-- docs: update README (macOS app), ignore .kotlin session data
 - perf: lock orientation (phone portrait, tablet landscape), pre-allocated shapes, APK 4.59 -> 3.74 MB (WebP icons, Latin font subset, resource shrinking)
 - perf: drop decorative borders (queue drawer, EQ, DSP card, touch pad); release 0.4.5
 - feat(car): collapsible, scrollable sidebar remembered across launches
@@ -31,28 +30,29 @@ Engineered with modern <b>Jetpack Compose</b> and a bare-metal <b>C++17 OpenSL E
 - feat(wear): add standalone Wear OS music player with circular & square UI and release workflow
 - feat: add standalone Wear OS smartwatch app and update app version to 0.4.11
 - feat(wear): trim radio genres list to popular genres
+- New feature: feat: two-row car HUD, Auto time-based theme, mobile video, video-mode controls and 6 MB APK budget [app/src/main/java/com/aashik/music/service/MusicPlayer.kt]
 
 ## Key files
 - `app/build.gradle.kts`
 - `wear/src/main/java/com/aashik/music/wear/player/WearMusicPlayer.kt`
 - `app/src/main/java/com/aashik/music/viewmodel/MusicViewModel.kt`
 - `wear/src/main/java/com/aashik/music/wear/presentation/WearMainActivity.kt`
-- `layout.md`
 - `README.md`
-- `app/src/main/java/com/aashik/music/ui/car/glass/CarSidebar.kt`
+- `layout.md`
 - `app/src/main/java/com/aashik/music/ui/car/glass/CarNowPlaying.kt`
 - `app/src/main/java/com/aashik/music/ui/mobile/glass/MobileGlassNowPlaying.kt`
+- `app/src/main/java/com/aashik/music/ui/car/glass/CarGlassApp.kt`
+- `app/src/main/java/com/aashik/music/ui/car/glass/CarSidebar.kt`
+- `app/src/main/java/com/aashik/music/service/StreamDownloadManager.kt`
 - `wear/src/main/java/com/aashik/music/wear/presentation/search/WearSearchScreen.kt`
 - `wear/build.gradle.kts`
 - `wear/src/main/java/com/aashik/music/wear/presentation/player/WearNowPlayingScreen.kt`
 - `wear/src/main/java/com/aashik/music/wear/online/WearOnlineRepository.kt`
 - `app/src/main/java/com/aashik/music/ui/AlbumArtImage.kt`
-- `app/src/main/res/mipmap-xhdpi/ic_launcher.png`
-- `app/src/main/res/mipmap-mdpi/ic_launcher_round.png`
-- `app/src/main/res/mipmap-mdpi/ic_launcher.png`
-- `app/src/main/res/mipmap-xxhdpi/ic_launcher.png`
-- `app/src/main/java/com/aashik/music/ui/mobile/screens/MobileArtistScreen.kt`
-- `app/src/main/java/com/aashik/music/MainActivity.kt`
+- `app/src/main/java/com/aashik/music/ui/mobile/screens/MobileAlbumScreen.kt`
+- `app/src/main/res/mipmap-xhdpi/ic_launcher_round.png`
+- `app/src/main/res/mipmap-hdpi/ic_launcher.png`
+- `app/src/main/res/mipmap-hdpi/ic_launcher_round.png`
 
 ## Open questions
 - None logged yet.
