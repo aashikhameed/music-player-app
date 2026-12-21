@@ -451,6 +451,70 @@ private class LowPower {
     }
 }
 
+// ─── Surface critters: a frog or a grasshopper hops across the grass now and then ───
+private class Critter {
+    var kind = 0            // 0 = none, 1 = frog, 2 = grasshopper
+    var dir = 1
+    var px = 0f
+    var air = -1f           // seconds into the current hop; <0 = sitting
+    var pause = 0f
+    var spawnIn = 4f
+    var sheet: ImageBitmap? = null
+    var size = 0
+}
+
+private val FrogCol = Color(0xFF4F9B3C); private val FrogDark = Color(0xFF357A2B); private val FrogBelly = Color(0xFFB7D98A)
+private val HopCol = Color(0xFF9DBA3B); private val HopDark = Color(0xFF6E8A25)
+
+/** Frog (jump=false sitting, true mid-hop) facing right, in a 40-unit box scaled to [s] px. */
+private fun DrawScope.drawFrog(s: Float, jump: Boolean) {
+    val u = s / 40f
+    fun o(x0: Float, y0: Float, x1: Float, y1: Float, c: Color) = drawOval(c, Offset(x0 * u, y0 * u), Size((x1 - x0) * u, (y1 - y0) * u))
+    fun l(x0: Float, y0: Float, x1: Float, y1: Float, c: Color, w: Float) = drawLine(c, Offset(x0 * u, y0 * u), Offset(x1 * u, y1 * u), w * u, StrokeCap.Round)
+    if (!jump) {
+        o(5f, 22f, 29f, 38f, FrogCol); o(8f, 29f, 26f, 38f, FrogBelly)
+        o(5f, 25f, 19f, 39f, FrogDark)                       // folded hind leg
+        o(22f, 15f, 36f, 29f, FrogCol)                       // head
+        l(27f, 31f, 29f, 38.5f, FrogDark, 3.2f)             // front leg
+    } else {
+        l(12f, 28f, 1.5f, 36f, FrogDark, 4f)                // hind legs stretched back
+        o(6f, 17f, 30f, 31f, FrogCol); o(9f, 24f, 27f, 31f, FrogBelly)
+        o(23f, 10f, 37f, 24f, FrogCol)
+        l(28f, 26f, 38f, 31f, FrogDark, 3.2f)               // front legs reaching
+    }
+    val ey = if (jump) 12.5f else 17.5f
+    drawCircle(Color.White, 2.6f * u, Offset(31f * u, ey * u)); drawCircle(Color(0xFF101010), 1.2f * u, Offset(31.8f * u, ey * u))
+}
+
+private fun DrawScope.drawHopper(s: Float, jump: Boolean) {
+    val u = s / 40f
+    fun o(x0: Float, y0: Float, x1: Float, y1: Float, c: Color) = drawOval(c, Offset(x0 * u, y0 * u), Size((x1 - x0) * u, (y1 - y0) * u))
+    fun l(x0: Float, y0: Float, x1: Float, y1: Float, c: Color, w: Float) = drawLine(c, Offset(x0 * u, y0 * u), Offset(x1 * u, y1 * u), w * u, StrokeCap.Round)
+    val by = if (jump) 20f else 26f
+    o(4f, by - 4f, 30f, by + 4f, HopCol)                     // long body
+    o(28f, by - 5f, 37f, by + 3f, HopCol)                     // head
+    l(34f, by - 4f, 39f, by - 12f, HopDark, 1.4f); l(32f, by - 5f, 35f, by - 13f, HopDark, 1.4f)   // antennae
+    drawCircle(Color(0xFF101010), 1.3f * u, Offset(34.5f * u, (by - 2f) * u))
+    if (jump) { l(12f, by + 2f, 1.5f, by + 11f, HopDark, 2.6f); l(25f, by + 3f, 33f, by + 9f, HopDark, 1.6f) }
+    else { l(13f, by + 1f, 8f, by - 9f, HopDark, 2.6f); l(8f, by - 9f, 15f, 37.5f, HopDark, 2.2f); l(26f, by + 3f, 28f, 37.5f, HopDark, 1.6f) }
+}
+
+private fun buildCritterSheet(s: Int): ImageBitmap {
+    val b = ImageBitmap(s * 4, s * 2)
+    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
+        androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
+        androidx.compose.ui.graphics.Canvas(b), Size(b.width.toFloat(), b.height.toFloat())
+    ) {
+        for (row in 0..1) for (c in 0..3) {
+            withTransform({
+                translate(c * s.toFloat(), row * s.toFloat())
+                if (row == 1) scale(-1f, 1f, Offset(s / 2f, 0f))      // facing left
+            }) { if (c < 2) drawFrog(s.toFloat(), c == 1) else drawHopper(s.toFloat(), c == 3) }
+        }
+    }
+    return b
+}
+
 /**
  * Sky layer: clouds drifting across (fading out and back in, so they sometimes hide) over a light, endless drizzle.
  * ~20 thin streaks plus 5 clouds, stepped at 30 fps, only over the sky band, on its own layer so nothing else is redrawn.
@@ -462,6 +526,12 @@ private fun NestSky(day: Boolean, low: LowPower, settled: () -> Boolean, modifie
     val vs = remember { FloatArray(n) }; val ls = remember { FloatArray(n) }
     val cx = remember { FloatArray(nc) }; val cyf = remember { FloatArray(nc) }; val csc = remember { FloatArray(nc) }
     val cv = remember { FloatArray(nc) }; val cph = remember { FloatArray(nc) }; val cper = remember { FloatArray(nc) }
+    val critter = remember { Critter() }
+    val sprPx = with(androidx.compose.ui.platform.LocalDensity.current) { 34.dp.toPx() }.toInt().coerceAtLeast(16)
+    LaunchedEffect(sprPx) {
+        critter.sheet = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { buildCritterSheet(sprPx) }
+        critter.size = sprPx
+    }
     var clockS by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val tick = remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var w by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -480,6 +550,22 @@ private fun NestSky(day: Boolean, low: LowPower, settled: () -> Boolean, modifie
             clockS += dt
             for (i in 0 until n) { ys[i] += vs[i] * dt; if (ys[i] > h) { ys[i] = -ls[i]; xs[i] = rnd.nextFloat() * w } }
             for (i in 0 until nc) { cx[i] += cv[i] * dt; if (cx[i] > w + 90f) cx[i] = -90f }
+            // Critter: waits a while, then hops across the grass from one side to the other
+            val cr = critter; val sz = cr.size
+            if (sz > 0) {
+                if (cr.kind == 0) {
+                    cr.spawnIn -= dt
+                    if (cr.spawnIn <= 0f) { cr.kind = 1 + rnd.nextInt(2); cr.dir = if (rnd.nextBoolean()) 1 else -1; cr.px = if (cr.dir > 0) -sz.toFloat() else w + sz; cr.air = -1f; cr.pause = 0.2f }
+                } else {
+                    val dur = if (cr.kind == 1) 0.55f else 0.4f
+                    if (cr.air >= 0f) {
+                        cr.air += dt
+                        cr.px += cr.dir * (if (cr.kind == 1) 1.9f else 1.5f) * sz * dt / dur
+                        if (cr.air >= dur) { cr.air = -1f; cr.pause = 0.3f + rnd.nextFloat() * 0.9f }
+                    } else { cr.pause -= dt; if (cr.pause <= 0f) cr.air = 0f }
+                    if ((cr.dir > 0 && cr.px > w + sz) || (cr.dir < 0 && cr.px < -sz)) { cr.kind = 0; cr.spawnIn = 5f + rnd.nextFloat() * 10f }
+                }
+            }
             tick.intValue++
         }
     }
@@ -496,6 +582,19 @@ private fun NestSky(day: Boolean, low: LowPower, settled: () -> Boolean, modifie
             drawOval(c, Offset(x - 70f * k, y - 9f * k), Size(140f * k, 28f * k))
             drawOval(c, Offset(x - 38f * k, y - 26f * k), Size(76f * k, 34f * k))
             drawOval(c, Offset(x + 6f * k, y - 20f * k), Size(60f * k, 28f * k))
+        }
+        critter.sheet?.let { sh ->
+            val cr = critter; val sz = cr.size
+            if (cr.kind != 0) {
+                val dur = if (cr.kind == 1) 0.55f else 0.4f
+                val k = if (cr.air >= 0f) (cr.air / dur).coerceIn(0f, 1f) else 0f
+                val lift = 4f * k * (1f - k) * sz * (if (cr.kind == 1) 0.75f else 1f)
+                val frame = (cr.kind - 1) * 2 + (if (cr.air >= 0f) 1 else 0)
+                val sizeI = androidx.compose.ui.unit.IntSize(sz, sz)
+                drawImage(sh, androidx.compose.ui.unit.IntOffset(frame * sz, if (cr.dir > 0) 0 else sz), sizeI,
+                    androidx.compose.ui.unit.IntOffset((cr.px - sz / 2f).toInt(), (h - sz * 0.97f - lift).toInt()), sizeI,
+                    alpha = if (day) 1f else 0.8f, filterQuality = androidx.compose.ui.graphics.FilterQuality.None)
+            }
         }
         // All streaks in one native call with a reused paint
         var m = 0

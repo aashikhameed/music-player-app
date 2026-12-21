@@ -164,3 +164,6 @@ No visual change. Nest bitmap and ant sprite sheet are built off the main thread
 
 ### Ant clock density option (2026-12-21)
 Settings > Appearance has an "ANT CLOCK" card (Many / Fewer / Few = 3 / 2 / 1 ants per tile, pref `ant_density`). The low-power fallback still caps at 2.
+
+### Surface critters (2026-12-21)
+Ant clock: every 5-15 s a frog or grasshopper hops across the grass strip (one at a time, random side/species), drawn from a pre-baked sprite sheet inside the 30 fps sky canvas.
