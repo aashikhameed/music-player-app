@@ -1,0 +1,4 @@
+# Startup + scrolling: compile the app's own code ahead of time (the libraries ship their own profiles).
+# Wildcards cover every class/method; R8 rewrites them to the shrunk names at build time.
+HSPLcom/aashik/music/**;->**(**)**
+Lcom/aashik/music/**;

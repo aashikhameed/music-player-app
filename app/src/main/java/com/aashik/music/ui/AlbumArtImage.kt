@@ -111,10 +111,8 @@ fun AlbumArtImage(
     ) {
         val currentBitmap = bitmap
         if (currentBitmap != null && !currentBitmap.isRecycled) {
-            val imageBitmap = try {
-                currentBitmap.asImageBitmap()
-            } catch (_: Throwable) {
-                null
+            val imageBitmap = remember(currentBitmap) {
+                try { currentBitmap.asImageBitmap() } catch (_: Throwable) { null }
             }
             if (imageBitmap != null) {
                 Image(

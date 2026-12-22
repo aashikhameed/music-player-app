@@ -461,24 +461,19 @@ internal fun CarSongRow(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    subtitle: String = listOf(song.artist.ifBlank { "Unknown Artist" }, song.album).filter { it.isNotBlank() }.joinToString(" • "),
+    subtitle: String = remember(song.artist, song.album) { listOf(song.artist.ifBlank { "Unknown Artist" }, song.album).filter { it.isNotBlank() }.joinToString(" • ") },
     playingIndicator: (@Composable () -> Unit)? = null,
     showArt: Boolean = true
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isFocused by interaction.collectIsFocusedAsState()
-    val fill by animateColorAsState(
-        when {
-            isFocused -> MobileTheme.accent.copy(alpha = 0.22f)
-            else -> Color.Transparent
-        },
-        tween(200), label = "carSongRowFill"
-    )
+    // No per-row animation state while scrolling; the highlight only exists on the focused row
+    val fill = if (isFocused) MobileTheme.accent.copy(alpha = 0.22f) else Color.Transparent
     Box(modifier.fillMaxWidth().height(CarDims.RowHeight)) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .background(fill, CarArtShape8)
+                .then(if (isFocused) Modifier.background(fill, CarArtShape8) else Modifier)
                 .combinedClickable(interactionSource = interaction, indication = null, onClick = onClick, onLongClick = onLongPress)
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically

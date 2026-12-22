@@ -154,14 +154,17 @@ object AlbumArtCache {
 
     fun registerStreamArtwork(path: String, artworkUrl: String, context: Context? = null) {
         if (artworkUrl.isNotBlank() && path.isNotBlank()) {
-            streamArtworkMap[path] = artworkUrl
+            // Called from list rows while scrolling: once registered it must cost a map lookup, not a disk check
+            if (streamArtworkMap.put(path, artworkUrl) == artworkUrl) return
             noArtPaths.remove(path)
             noArtPaths.remove(path + "_hr")
             if (context != null) {
-                try {
-                    val noArtFile = getNoArtFile(context, path)
-                    if (noArtFile.exists()) noArtFile.delete()
-                } catch (_: Exception) {}
+                cacheScope.launch {
+                    try {
+                        val noArtFile = getNoArtFile(context, path)
+                        if (noArtFile.exists()) noArtFile.delete()
+                    } catch (_: Exception) {}
+                }
             }
         }
     }
