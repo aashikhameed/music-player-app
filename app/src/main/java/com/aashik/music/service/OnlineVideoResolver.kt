@@ -81,7 +81,7 @@ object OnlineVideoResolver {
         }
 
         for (query in queries) {
-            val videoId = searchOnlineForVideo(query)
+            val videoId = searchOnlineForVideo(query, cleanTitle, cleanArtist)
             if (!videoId.isNullOrBlank()) {
                 videoCache[cacheKey] = videoId
                 return@withContext videoId
@@ -91,7 +91,7 @@ object OnlineVideoResolver {
         null
     }
 
-    private fun searchOnlineForVideo(query: String): String? {
+    private fun searchOnlineForVideo(query: String, songTitle: String, artist: String): String? {
         var conn: HttpURLConnection? = null
         try {
             val url = URL(SEARCH_API_URL)
@@ -110,7 +110,7 @@ object OnlineVideoResolver {
 
             if (conn.responseCode in 200..299) {
                 val response = conn.inputStream.bufferedReader().use { it.readText() }
-                return parseBestVideoRenderer(response)
+                return parseBestVideoRenderer(response, songTitle, artist)
             }
         } catch (e: Exception) {
             Log.w(TAG, "Search failed for query '$query': ${e.message}")
@@ -120,7 +120,27 @@ object OnlineVideoResolver {
         return null
     }
 
-    private fun parseBestVideoRenderer(jsonString: String): String? {
+    /** Letters and digits only, so spacing and punctuation don't stop a title from matching. */
+    private fun normalize(text: String) = text.lowercase().filter { it.isLetterOrDigit() }
+
+    /**
+     * The best-scoring video that is named after the song, preferring one that also names the artist; null when
+     * none is named after it (a "video song" for a different track is worse than no video).
+     */
+    private fun pickCandidate(candidates: List<VideoCandidate>, songTitle: String, artist: String): String? {
+        val wanted = normalize(songTitle)
+        if (wanted.isEmpty()) return null
+        val artists = artist.split(',', '&').map(::normalize).filter { it.length > 2 }
+        fun rank(c: VideoCandidate): Int {
+            val named = normalize(c.title + c.channel)
+            return scoreCandidate(c.title, c.channel) + if (artists.any { it in named }) 40 else 0
+        }
+        return candidates
+            .filter { wanted in normalize(it.title) && scoreCandidate(it.title, it.channel) > -100 }
+            .maxByOrNull(::rank)?.id
+    }
+
+    private fun parseBestVideoRenderer(jsonString: String, songTitle: String, artist: String): String? {
         try {
             val json = org.json.JSONObject(jsonString)
             val contents = json.optJSONObject("contents")
@@ -146,17 +166,11 @@ object OnlineVideoResolver {
                     }
                 }
 
-                if (candidates.isNotEmpty()) {
-                    val best = candidates.maxByOrNull { scoreCandidate(it.title, it.channel) }
-                    if (best != null && scoreCandidate(best.title, best.channel) > -100) {
-                        return best.id
-                    }
-                    return candidates.first().id
-                }
+                return pickCandidate(candidates, songTitle, artist)
             }
         } catch (_: Exception) {}
 
-        return fallbackRegexParse(jsonString)
+        return null
     }
 
     private fun scoreCandidate(vtitle: String, channel: String): Int {
@@ -183,12 +197,6 @@ object OnlineVideoResolver {
             score += 10
         }
         return score
-    }
-
-    private fun fallbackRegexParse(response: String): String? {
-        val match = Regex(""""videoRenderer":\{[^}]*"videoId":\s*"([a-zA-Z0-9_-]{11})"""").find(response)
-            ?: Regex(""""videoId":\s*"([a-zA-Z0-9_-]{11})"""").find(response)
-        return match?.groupValues?.get(1)
     }
 
     suspend fun resolveVideoIdForSong(song: com.aashik.music.model.Song): String? {

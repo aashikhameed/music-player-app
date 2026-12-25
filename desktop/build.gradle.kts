@@ -34,14 +34,32 @@ val runtimeJdk: String? = (project.findProperty("desktop.jdk") as String?)
         ?.mapNotNull { dir -> dir.walkTopDown().firstOrNull { it.name == "Home" && it.resolve("bin/java").exists() }?.absolutePath }
         ?.firstOrNull()
 
+// The video player is a WKWebView inside the app window; its small JNI bridge is compiled with Xcode's clang.
+val nativeDir = layout.buildDirectory.dir("native")
+val nativeVideo = tasks.register<Exec>("nativeVideo") {
+    onlyIf { System.getProperty("os.name").lowercase().contains("mac") }
+    val source = file("native/videoview.m")
+    val output = nativeDir.get().file("libvideoview.dylib").asFile
+    val jdk = runtimeJdk ?: System.getProperty("java.home")
+    inputs.file(source)
+    outputs.file(output)
+    doFirst { output.parentFile.mkdirs() }
+    commandLine(
+        "clang", "-dynamiclib", "-fobjc-arc", "-O2", "-mmacosx-version-min=11.0", "-framework", "Cocoa", "-framework", "WebKit",
+        "-I$jdk/include", "-I$jdk/include/darwin", source.absolutePath, "-o", output.absolutePath
+    )
+}
+tasks.processResources { from(nativeVideo) }
+
 compose.desktop {
     application {
         runtimeJdk?.let { javaHome = it }
         mainClass = "com.aashik.music.desktop.MainKt"
         nativeDistributions {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Dmg)
+            modules("java.instrument", "java.prefs", "jdk.jfr", "jdk.unsupported")
             packageName = "Music"
-            packageVersion = "1.0.0"
+            packageVersion = "1.1.0"
             macOS { iconFile.set(project.file("icons/icon.icns")) }
         }
     }

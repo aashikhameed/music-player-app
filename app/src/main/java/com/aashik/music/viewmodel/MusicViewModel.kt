@@ -1760,14 +1760,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun getCachedVideoId(song: Song): String? {
-        val keyId = "yt_vid_" + song.id
-        val keyPath = "yt_vid_" + song.path
+        val keyId = "yt_vid2_" + song.id
+        val keyPath = "yt_vid2_" + song.path
         return appPrefs.getString(keyId, null) ?: appPrefs.getString(keyPath, null)
     }
 
     private fun cacheVideoId(song: Song, videoId: String) {
-        val keyId = "yt_vid_" + song.id
-        val keyPath = "yt_vid_" + song.path
+        val keyId = "yt_vid2_" + song.id
+        val keyPath = "yt_vid2_" + song.path
         appPrefs.edit().putString(keyId, videoId).putString(keyPath, videoId).apply()
     }
 

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,8 +70,8 @@ internal class DeskTransportActions(
     val onSeekFraction: (Float) -> Unit
 )
 
-private val BarHeight = 64.dp
-private val BarBottom = 14.dp
+internal val BarHeight = 64.dp
+internal val BarBottom = 14.dp
 private const val BarFraction = 0.92f
 
 /**
@@ -95,6 +96,8 @@ internal fun DeskFloatingLayer(
     onRadio: () -> Unit,
     download: DownloadState,
     onDownload: () -> Unit,
+    videoOpen: Boolean,
+    onVideo: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val c = Desk.c
@@ -116,6 +119,7 @@ internal fun DeskFloatingLayer(
                 Spacer(Modifier.width(10.dp))
                 DeskIconButton(Icons.Rounded.Podcasts, onRadio, size = 38.dp, glyph = 21.dp, tint = if (radioActive) c.accent else c.text.copy(alpha = dim), enabled = song != null && !radioLoading, loading = radioLoading)
                 DownloadButton(download, onDownload)
+                DeskIconButton(Icons.Rounded.SmartDisplay, onVideo, size = 38.dp, glyph = 21.dp, tint = if (videoOpen) c.accent else c.text.copy(alpha = dim), enabled = song != null)
                 DeskIconButton(Icons.Rounded.MoreHoriz, onMore, size = 38.dp, glyph = 22.dp, tint = c.text.copy(alpha = dim), enabled = song != null)
                 DeskIconButton(Icons.Rounded.Chat, onLyrics, size = 38.dp, glyph = 20.dp, tint = if (lyricsOpen) c.accent else c.textSecondary)
                 DeskIconButton(Icons.Rounded.FormatListBulleted, onQueue, size = 38.dp, glyph = 22.dp, tint = if (queueOpen) c.accent else c.text)

@@ -242,6 +242,7 @@ A native desktop companion, built with Compose Multiplatform. It follows the hea
 **Highlights**
 - Music-style layout: glass sidebar, song table with artwork, Search, Home, Radio & Genres, Artists, Albums, Playlists, Queue, Lyrics, 10-band Equalizer.
 - Liquid-glass mini player (transport, radio, download, lyrics, queue, volume) with a glass seek slider.
+- Music videos: the video button in the player bar shows the current song's video in the window (needs Xcode command line tools to build; the equalizer does not apply to video sound).
 - Themes: Light, Dark, and **Album Art** (background colour picked from the playing artwork).
 - Online search, radio and downloads with automatic artwork and metadata tagging; downloads are saved directly to your music folder.
 - Artwork is cached on disk (`~/.musicplayer/cache/art`), kept at 60 % quality, with automatic retries and artist-photo lookup.
@@ -250,7 +251,7 @@ A native desktop companion, built with Compose Multiplatform. It follows the hea
 
 ```bash
 ./gradlew :desktop:run                       # launch the app
-./gradlew :desktop:packageDmg                # build the installer -> desktop/build/compose/binaries/main/dmg/Music-1.0.0.dmg
+./gradlew :desktop:packageDmg                # build the installer -> desktop/build/compose/binaries/main/dmg/Music-1.1.0.dmg
 ./gradlew :desktop:snapshot -Pmode=library   # render a screen to /tmp/desktop.png without a display (modes: library, home, search, radio, settings, eq, glass ...)
 ```
 

@@ -82,6 +82,7 @@ internal fun DeskApp(preview: DeskPreview? = null) {
     var themeMode by remember { mutableStateOf(DeskPrefs.theme()) }
     var sheetSong by remember { mutableStateOf<DesktopSong?>(if (preview?.sheet == true) preview.songs.getOrNull(1) else null) }
     var deleteSong by remember { mutableStateOf<DesktopSong?>(null) }
+    var videoOpen by remember { mutableStateOf(false) }
     var onlineResults by remember { mutableStateOf<List<DesktopSong>>(emptyList()) }
     var onlineLoading by remember { mutableStateOf(false) }
     val isPlaying by DesktopAudioPlayer.isPlaying.collectAsState()
@@ -287,6 +288,8 @@ internal fun DeskApp(preview: DeskPreview? = null) {
                         Modifier.width(280.dp).fillMaxHeight()
                     )
                 }
+                // The native video view draws above Compose, so it is hidden while a sheet or dialog is up.
+                current?.takeIf { videoOpen }?.let { DeskVideoScreen(it, hidden = sheetSong != null || deleteSong != null, onClose = { videoOpen = false }) }
             }
             // Floating glass over the content column: mini player + search suggestions.
             DeskFloatingLayer(
@@ -297,7 +300,8 @@ internal fun DeskApp(preview: DeskPreview? = null) {
                 onMore = { current?.let { sheetSong = it } },
                 radioLoading = radioLoading, radioActive = radioActive, onRadio = { current?.let { startRadio(it) } },
                 download = downloadState, onDownload = { current?.let { download(it) } },
-                modifier = Modifier.fillMaxSize().padding(start = 220.dp, end = if (panelOpen) 280.dp else 0.dp)
+                videoOpen = videoOpen, onVideo = { videoOpen = !videoOpen },
+                modifier = Modifier.fillMaxSize().padding(start = if (videoOpen) 0.dp else 220.dp, end = if (panelOpen && !videoOpen) 280.dp else 0.dp)
             )
             val s = sheetSong
             DeskSongActionSheet(

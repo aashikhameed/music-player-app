@@ -10,7 +10,22 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 
+/** The on-screen video player while it replaces the audio. */
+interface VideoControl {
+    fun setPlaying(playing: Boolean)
+    fun seekTo(positionMs: Long)
+    fun setVolume(volume: Float)
+}
+
 object DesktopAudioPlayer {
+    private var video: VideoControl? = null
+    /** True while the video screen is open: new tracks wait for their video instead of starting the audio. */
+    var holdForVideo = false
+
+    private val _playCount = MutableStateFlow(0)
+    /** Goes up on every [play], so a repeated track reloads its video too. */
+    val playCount: StateFlow<Int> = _playCount.asStateFlow()
+
     private var mediaPlayer: MediaPlayer? = null
 
     private val _isPlaying = MutableStateFlow(false)
@@ -48,6 +63,8 @@ object DesktopAudioPlayer {
 
     fun play(song: DesktopSong) {
         ensureJavaFx()
+        video = null
+        _playCount.value++
         try {
             mediaPlayer?.stop()
             mediaPlayer?.dispose()
@@ -80,7 +97,7 @@ object DesktopAudioPlayer {
             }
 
             player.currentTimeProperty().addListener { _, _, newTime ->
-                if (newTime != null) {
+                if (newTime != null && video == null) {
                     _currentPositionMs.value = newTime.toMillis().toLong()
                 }
             }
@@ -95,7 +112,7 @@ object DesktopAudioPlayer {
                 _isPlaying.value = false
             }
 
-            player.play()
+            if (!holdForVideo) player.play()
             _isPlaying.value = true
         } catch (e: Exception) {
             println("[DesktopAudio] Failed to play song: ${e.message}")
@@ -104,11 +121,16 @@ object DesktopAudioPlayer {
     }
 
     fun pause() {
-        mediaPlayer?.pause()
+        video?.setPlaying(false) ?: mediaPlayer?.pause()
         _isPlaying.value = false
     }
 
     fun resume() {
+        video?.let {
+            it.setPlaying(true)
+            _isPlaying.value = true
+            return
+        }
         mediaPlayer?.let { p ->
             // After the end of media JavaFX ignores play(); restart from the beginning instead.
             val total = p.totalDuration
@@ -123,6 +145,11 @@ object DesktopAudioPlayer {
     }
 
     fun seekTo(positionMs: Long) {
+        video?.let {
+            it.seekTo(positionMs)
+            _currentPositionMs.value = positionMs
+            return
+        }
         try {
             mediaPlayer?.seek(Duration.millis(positionMs.toDouble()))
             _currentPositionMs.value = positionMs
@@ -157,7 +184,56 @@ object DesktopAudioPlayer {
     fun setVolume(vol: Float) {
         val clamped = vol.coerceIn(0f, 1f)
         _volume.value = clamped
+        video?.setVolume(clamped)
         mediaPlayer?.volume = clamped.toDouble()
     }
-}
 
+    fun attachVideo(control: VideoControl) {
+        mediaPlayer?.pause()
+        video = control
+    }
+
+    /** Back to audio, continuing from where the video was. */
+    fun detachVideo() {
+        val wasVideo = video != null
+        video = null
+        val player = mediaPlayer ?: return
+        if (_isPlaying.value) player.play() else player.pause()
+        if (wasVideo) seekWhenStarted(player, _currentPositionMs.value)
+    }
+
+    /** JavaFX ignores seek() on a player that has never played (a track that began as video), so wait for it. */
+    private fun seekWhenStarted(player: MediaPlayer, positionMs: Long) {
+        fun seek() {
+            val total = player.totalDuration
+            // A video can outlast the song's audio; stay short of the end so closing it doesn't skip the track.
+            val last = if (total != null && !total.isUnknown) total.toMillis() - 2000 else Double.MAX_VALUE
+            player.seek(Duration.millis(minOf(positionMs.toDouble(), last).coerceAtLeast(0.0)))
+        }
+        val status = player.status
+        if (status == MediaPlayer.Status.PLAYING || status == MediaPlayer.Status.PAUSED) return seek()
+        player.statusProperty().addListener(object : javafx.beans.value.ChangeListener<MediaPlayer.Status> {
+            override fun changed(o: javafx.beans.value.ObservableValue<out MediaPlayer.Status>?, old: MediaPlayer.Status?, new: MediaPlayer.Status?) {
+                if (new != MediaPlayer.Status.PLAYING && new != MediaPlayer.Status.PAUSED) return
+                player.statusProperty().removeListener(this)
+                seek()
+            }
+        })
+    }
+
+    fun onVideoProgress(positionMs: Long, durationMs: Long) {
+        if (video == null) return
+        _currentPositionMs.value = positionMs
+        if (durationMs > 0) _durationMs.value = durationMs
+    }
+
+    fun onVideoPlaying(playing: Boolean) {
+        if (video != null) _isPlaying.value = playing
+    }
+
+    fun onVideoEnded() {
+        if (video == null) return
+        _isPlaying.value = false
+        onTrackFinishedCallback?.invoke()
+    }
+}
