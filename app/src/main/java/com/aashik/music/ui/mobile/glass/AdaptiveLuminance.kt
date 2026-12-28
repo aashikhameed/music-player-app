@@ -20,10 +20,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Adaptive content colour for glass surfaces, ported from the AndroidLiquidGlass catalog
- * (`AdaptiveLuminanceGlassContent`): the glass records what it samples into [layer]
- * (via `onDrawBackdrop`), a 5×5 thumbnail is averaged for luminance about three times a second,
- * and [contentColor] animates to dark text on bright backdrops and white text on dark ones.
+ * Content colour for the Now Playing sheet, whose background is the song's own artwork: the sheet
+ * records that background into [layer], a 5×5 thumbnail is averaged for luminance about three
+ * times a second, and [contentColor] animates to dark text on bright covers and white on dark ones.
  */
 @Stable
 class AdaptiveLuminance internal constructor(
@@ -31,7 +30,6 @@ class AdaptiveLuminance internal constructor(
     private val colorAnimation: androidx.compose.animation.core.Animatable<Color, androidx.compose.animation.core.AnimationVector4D>
 ) {
     val contentColor: Color get() = colorAnimation.value
-    val secondaryColor: Color get() = colorAnimation.value.copy(alpha = 0.62f)
 }
 
 private val DarkContent = Color(0xFF0F172A)
@@ -39,8 +37,6 @@ private val LightContent = Color.White
 
 @Composable
 fun rememberAdaptiveLuminance(
-    /** false when the sampled layer is the visible background itself (no glass tint on top). */
-    blendGlassSurface: Boolean = true,
     /** Colour to start from before the first sample; defaults to the app theme. */
     startDark: Boolean = !MobileTheme.isDark
 ): AdaptiveLuminance {
@@ -48,14 +44,6 @@ fun rememberAdaptiveLuminance(
     val initial = if (startDark) LightContent else DarkContent
     val colorAnimation = remember { Animatable(initial) }
     val adaptive = remember(layer) { AdaptiveLuminance(layer, colorAnimation) }
-    // The glass draws its surface tint (theme panel at surfaceAlpha) over the sampled backdrop,
-    // so judge contrast against what is actually visible: backdrop blended with that tint.
-    val surfaceAlpha = if (blendGlassSurface) LocalGlassConfig.current.surfaceAlpha.coerceIn(0f, 1f) else 0f
-    val panel = MobileTheme.panel
-    // Same (gamma-space) weighting as the backdrop sample below.
-    val panelLuminance = 0.2126 * panel.red + 0.7152 * panel.green + 0.0722 * panel.blue
-    val currentSurfaceAlpha by rememberUpdatedState(surfaceAlpha)
-    val currentPanelLuminance by rememberUpdatedState(panelLuminance)
 
     LaunchedEffect(layer) {
         val buffer = IntArray(25)
@@ -75,9 +63,8 @@ fun rememberAdaptiveLuminance(
                     } / buffer.size
                 }
             }.getOrNull() ?: continue
-            val visible = luminance * (1.0 - currentSurfaceAlpha) + currentPanelLuminance * currentSurfaceAlpha
             launch {
-                colorAnimation.animateTo(if (visible > 0.5) DarkContent else LightContent, tween(160))
+                colorAnimation.animateTo(if (luminance > 0.5) DarkContent else LightContent, tween(160))
             }
         }
     }

@@ -92,7 +92,7 @@ internal fun DeskSearchPage(
                     Modifier.weight(1f).height(36.dp)
                         .background(c.accent.copy(alpha = if (focused) 0.55f else 0f), FieldShape)
                         .padding(if (focused) 2.dp else 0.dp)
-                        .deskLiquid(16.dp)
+                        .deskFill(16.dp)
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -182,7 +182,7 @@ private fun SectionHeader(title: String, chevron: Boolean) {
 @Composable
 private fun ScopeSwitch(scope: SearchScope, onScope: (SearchScope) -> Unit) {
     val c = Desk.c
-    Row(Modifier.height(36.dp).deskLiquid(18.dp).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(36.dp).deskFill(18.dp).padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
         SearchScope.values().forEach { s ->
             val on = s == scope
             Box(

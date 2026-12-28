@@ -58,11 +58,11 @@ Full 15-tier type hierarchy powered by `Inter` (`AppFontFamily`):
 
 ## 2. Core Screen Layouts
 
-### 2.0 Car / Landscape Liquid Glass Layout (`ui/car/glass/`, approved redesign — see `CAR_LAYOUT_REDESIGN_PLAN.md`)
+### 2.0 Car / Landscape Layout (`ui/car/glass/`, approved redesign — see `CAR_LAYOUT_REDESIGN_PLAN.md`)
 
 This is the only car (landscape) layout; the earlier Material-style car screens have been removed. Root: `CarGlassApp` (from `MusicApp` when landscape).
 Themes: Light / Dark / Artwork via `MobileTheme`; Night Highway Dimmer swaps in `CarNightPalette` while Now Playing is open.
-Only the Now Playing seek slider samples a backdrop (`LiquidSlider`); all other car surfaces are flat theme colours, no borders, no shadows.
+All car surfaces, the seek slider included, are flat opaque theme colours: no glass, no borders, no shadows (AGENTS.md §7).
 
 - **Library shell**: 240 dp solid sidebar (collapsible to an 84 dp icon-only rail via the header toggle, remembered across launches; entire sidebar is scrollable as a single unit; `CarSidebar`: clock at top over collapse/expand hamburger toggle; Songs, Favorites, Radio & Genres; Drive HUD, Settings; 56 dp rows, r 14 selected pill; on short screens (e.g. 1280×720 at 260–320 dpi) the rows shrink evenly down to 44 dp so Settings always keeps ≥ 20 dp clear below it) + content pane (`CarLibraryPane`: 96 dp title row, 34 sp title, search button in Songs header on right side expanding into 460×56 dp search field, back chevron for genre drill-down).
 - **Song rows** (`CarSongRow`): 64 dp, 48 dp r 8 artwork, 16 sp title over 13 sp `Artist • Album`, duration, heart and "⋯" (48 dp targets), hairline under the text. Grid columns follow the 2/3-column setting.
@@ -80,7 +80,7 @@ Only the Now Playing seek slider samples a backdrop (`LiquidSlider`); all other 
 - **Driving side** (`DriveSide`, Settings → Headunit → Driving side; default right-hand drive): navigation and primary controls sit on the driver's side, artwork and lists on the passenger side. Right-hand drive = sidebar, Settings list, Equalizer header, Now Playing controls and the queue sheet on the right; left-hand drive mirrors all of them. In Now Playing the top bar is fixed (close left, toggles right); the dial is always on the left and a panel takes the full width. Only placement is mirrored: text, icons and arrows keep their normal direction.
 - **Queue sheet** (`CarQueueSheet`): 480 dp sheet from the capsule, sliding in from the driver's side; reorder, remove, clear.
 - **Settings** (`CarSettingsScreen`): master-detail — 300 dp section list (Appearance, Playback, Driving & Volume, Headunit, Library & Storage, Equalizer & Audio, About) + section content. Compact (screen < 900 dp wide, e.g. the headunit at density 280): the list becomes a 72 dp icon rail (back + one 40–48 dp row per section, 22 dp glyphs; the open section's name is the 26 sp detail title), cards use 16 dp padding, 14/12 sp labels, 40 dp choice chips and pill buttons with 13 sp text, and the reused mobile cards drop the 1.2× text boost; includes Screen Orientation mode selector (Auto / Landscape / Portrait) and TV remote D-pad focus traversal.
-- **Equalizer** (`CarEqualizerScreen`): liquid glass design system across Mobile and Car/TV, enable switch, preset chips with TV remote focus, single-Canvas 10-band editor with curve, HPF / bass normaliser / soundstage / time-alignment chips.
+- **Equalizer** (`CarEqualizerScreen`): solid cards across Mobile and Car/TV, enable switch, preset chips with TV remote focus, single-Canvas 10-band editor with curve, HPF / bass normaliser / soundstage / time-alignment chips.
 - **Dialogs**: `CarSongActionSheet` (600 dp, 2-up 64 dp action tiles); delete confirmation `LiquidAlertDialog` capped at 560 dp.
 
 ### 2.1 Phone Now Playing (portrait, `MobileGlassNowPlaying`)
@@ -89,7 +89,7 @@ There is no separate Drive HUD on the phone. The mini-player opens the Now Playi
 request Drive Mode (restoring a playing session, old entry points) is mapped to that same modal in `MobileGlassMusicApp`.
 
 - Grab handle, large artwork (settles back when paused) with favourite and playback-mode buttons in bottom-right corner, title/artist with radio button and (streams) download button to the right.
-- Liquid glass scrubber with format badge, previous / play-pause / next.
+- Flat scrubber (solid knob) with format badge, previous / play-pause / next.
 - Bottom strip morphs the upper area between artwork, synced lyrics and the Playing Next queue; the audio output button opens the system output picker.
 - Drag the top area down or press Back to dismiss.
 
@@ -147,7 +147,7 @@ Any future agent, developer, or automated prompt MUST adhere to the following pr
 2. **Prompting the User**: If a feature or request necessitates a layout modification, the agent must explain the proposed change and wait for user authorization before touching layout files.
 
 
-> Headunit glass (API 31+): the playback capsule, queue sheet and song-action sheet are frosted (vibrancy + blur over the recorded library list, no lens/border/shadow). Below API 31 (e.g. Android 9) they stay flat solid panels and no backdrop is captured.
+> Headunit surfaces: the playback capsule, queue sheet and song-action sheet are opaque panels on every Android version.
 
 ## Car screensaver (headunit)
 - Full-screen black overlay on top of everything, shown after 30 s / 1 / 2 / 5 min without touches while music is playing (not while Settings, Equalizer or the Queue are open). Any touch or Back leaves it; the waking touch is swallowed. Content drifts ±36 dp over minutes to avoid burn-in. Flat colours only.

@@ -34,37 +34,30 @@ import com.aashik.music.ui.components.DownloadLocationDialog
 import com.aashik.music.ui.mobile.glass.LiquidToggle
 import com.aashik.music.ui.designsystem.Text
 import com.aashik.music.ui.mobile.glass.LiquidButton
-import com.aashik.music.ui.mobile.glass.LocalGlassConfig
+import com.aashik.music.ui.mobile.glass.raised
 import com.aashik.music.ui.mobile.glass.LiquidSlider
 import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.viewmodel.MusicViewModel
-import com.kyant.backdrop.Backdrop
 import kotlin.math.roundToInt
 
-// Settings sections ported from the headunit SettingsScreen into the mobile glass style.
-// Flat capsule chips (no per-chip backdrop sampling) keep the long settings list cheap to draw.
+// Settings sections ported from the headunit SettingsScreen into the mobile style.
 
 private val ChipShape = RoundedCornerShape(50)
 
 private val SettingsCardShape = RoundedCornerShape(18.dp)
 
-/**
- * Flat settings card. A live backdrop (blur + lens) on six tall cards made the long list stutter
- * while scrolling, so cards are a solid panel tint whose strength follows the Glass Opacity setting.
- */
+/** Solid settings card. */
 @Composable
 internal fun SettingsCardSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val alpha = LocalGlassConfig.current.surfaceAlpha.coerceIn(0.35f, 0.95f)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(MobileTheme.panel.copy(alpha = alpha), SettingsCardShape)
-            .background(MobileTheme.text.copy(alpha = 0.05f), SettingsCardShape)
+            .background(MobileTheme.raised, SettingsCardShape)
     ) { content() }
 }
 
 @Composable
-private fun SettingsCard(title: String, backdrop: Backdrop, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     SettingsCardSurface {
         Column(
             modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -111,11 +104,11 @@ private fun Modifier.rowFocusHighlight(focused: Boolean, color: Color): Modifier
     }
 
 /**
- * Toggle row. The glass switch is drag/tap only, so the row itself takes D-pad focus and
+ * Toggle row. The switch is drag/tap only, so the row itself takes D-pad focus and
  * Enter / OK flips it; touch input is unchanged.
  */
 @Composable
-private fun ToggleRow(title: String, subtitle: String, checked: Boolean, backdrop: Backdrop, onChange: (Boolean) -> Unit) {
+private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     Row(
@@ -131,7 +124,7 @@ private fun ToggleRow(title: String, subtitle: String, checked: Boolean, backdro
         verticalAlignment = Alignment.CenterVertically
     ) {
         RowLabel(title, subtitle, Modifier.weight(1f).padding(end = 12.dp))
-        LiquidToggle(selected = { checked }, onSelect = onChange, backdrop = backdrop)
+        LiquidToggle(selected = { checked }, onSelect = onChange)
     }
 }
 
@@ -175,11 +168,10 @@ private fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onS
 }
 
 @Composable
-private fun ActionButton(text: String, backdrop: Backdrop, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ActionButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     LiquidButton(
         onClick = { if (enabled) onClick() },
-        backdrop = backdrop,
         surfaceColor = if (focused) MobileTheme.accent.copy(alpha = 0.30f) else MobileTheme.text.copy(alpha = 0.10f),
         modifier = Modifier.onFocusChanged { focused = it.hasFocus }.height(34.dp)
     ) {
@@ -197,7 +189,7 @@ private fun formatBytes(bytes: Long): String = when {
 
 // ─── PLAYBACK ─────────────────────────────────────────────────────────────────
 @Composable
-fun MobilePlaybackSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
+fun MobilePlaybackSettingsCard(viewModel: MusicViewModel) {
     val autoResume by viewModel.autoResume.collectAsState()
     val crossfade by viewModel.crossfadeSeconds.collectAsState()
     val sleepMinutes by viewModel.sleepTimerMinutes.collectAsState()
@@ -205,12 +197,11 @@ fun MobilePlaybackSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
     val playVideo by viewModel.playVideoForStreams.collectAsState()
     val maxQuality by viewModel.maxVideoQuality.collectAsState()
 
-    SettingsCard("PLAYBACK", backdrop) {
+    SettingsCard("PLAYBACK") {
         ToggleRow(
             "Auto-Resume Last Track",
             "Restores the last song and position when the app starts",
-            autoResume,
-            backdrop
+            autoResume
         ) { viewModel.setAutoResume(it) }
 
         RowLabel(
@@ -232,8 +223,7 @@ fun MobilePlaybackSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
         ToggleRow(
             "Play Music Videos",
             "Shows the music video instead of artwork when the song has one",
-            playVideo,
-            backdrop
+            playVideo
         ) { viewModel.setPlayVideoForStreams(it) }
 
         if (playVideo) {
@@ -247,7 +237,7 @@ fun MobilePlaybackSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
 
 // ─── LIBRARY, DOWNLOADS & STORAGE ─────────────────────────────────────────────
 @Composable
-fun MobileLibraryStorageSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
+fun MobileLibraryStorageSettingsCard(viewModel: MusicViewModel) {
     val songs by viewModel.songs.collectAsState()
     val folders by viewModel.folders.collectAsState()
     val isRefetching by viewModel.isRefetching.collectAsState()
@@ -266,14 +256,14 @@ fun MobileLibraryStorageSettingsCard(viewModel: MusicViewModel, backdrop: Backdr
         else -> "Default Music"
     }
 
-    SettingsCard("LIBRARY & STORAGE", backdrop) {
+    SettingsCard("LIBRARY & STORAGE") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             RowLabel(
                 "Deep Rescan",
                 refetchStatus ?: "${songs.size} ${if (songs.size == 1) "song" else "songs"} • ${folders.size} ${if (folders.size == 1) "folder" else "folders"} (internal + USB)",
                 Modifier.weight(1f).padding(end = 12.dp)
             )
-            ActionButton(if (isRefetching) "Scanning…" else "Refetch", backdrop, enabled = !isRefetching) {
+            ActionButton(if (isRefetching) "Scanning…" else "Refetch", enabled = !isRefetching) {
                 viewModel.refetchSongs()
             }
         }
@@ -284,14 +274,13 @@ fun MobileLibraryStorageSettingsCard(viewModel: MusicViewModel, backdrop: Backdr
                 Text(presetLabel, color = MobileTheme.accent, fontSize = 11.sp)
                 Text(path, color = MobileTheme.textSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            ActionButton("Change", backdrop) { pickerOpen = true }
+            ActionButton("Change") { pickerOpen = true }
         }
 
         ToggleRow(
             "Auto-Download Listened Songs",
             "Saves online tracks after you listen for at least a minute",
-            autoDownload,
-            backdrop
+            autoDownload
         ) { viewModel.setAutoDownloadStreamTracks(it) }
 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -300,7 +289,7 @@ fun MobileLibraryStorageSettingsCard(viewModel: MusicViewModel, backdrop: Backdr
                 "${formatBytes(cacheSize)} on disk",
                 Modifier.weight(1f).padding(end = 12.dp)
             )
-            ActionButton("Clear", backdrop) { viewModel.clearArtworkCache() }
+            ActionButton("Clear") { viewModel.clearArtworkCache() }
         }
     }
 
@@ -320,14 +309,14 @@ fun MobileLibraryStorageSettingsCard(viewModel: MusicViewModel, backdrop: Backdr
 
 // ─── HEADUNIT (LANDSCAPE) ─────────────────────────────────────────────────────
 @Composable
-fun MobileHeadunitSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop, showDriveSide: Boolean = true) {
+fun MobileHeadunitSettingsCard(viewModel: MusicViewModel, showDriveSide: Boolean = true) {
     val autoHud by viewModel.autoHudEnabled.collectAsState()
     val hideDock by viewModel.hideBottomBar.collectAsState()
     val gridColumns by viewModel.gridColumns.collectAsState()
     val driveSide by viewModel.driveSide.collectAsState()
     val appOrientation by viewModel.appOrientation.collectAsState()
 
-    SettingsCard("HEADUNIT & DISPLAY", backdrop) {
+    SettingsCard("HEADUNIT & DISPLAY") {
         RowLabel("Screen Orientation", appOrientation.summary)
         ChipRow(com.aashik.music.model.AppOrientation.entries, appOrientation, { it.label }) { viewModel.setAppOrientation(it) }
         if (showDriveSide) {
@@ -337,14 +326,12 @@ fun MobileHeadunitSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop, sh
         ToggleRow(
             "Auto HUD Drive Mode",
             "Switches to the Drive HUD after 20s of inactivity while playing",
-            autoHud,
-            backdrop
+            autoHud
         ) { viewModel.setAutoHudEnabled(it) }
         ToggleRow(
             "Hide Bottom Player Dock",
             "Gives the library the full screen on the headunit",
-            hideDock,
-            backdrop
+            hideDock
         ) { viewModel.setHideBottomBar(it) }
         RowLabel("Library Grid Columns", null)
         ChipRow(listOf(2, 3), gridColumns, { "$it columns" }) {
@@ -359,14 +346,14 @@ fun MobileHeadunitSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop, sh
 
 // ─── ABOUT: UPDATES & SYSTEM ──────────────────────────────────────────────────
 @Composable
-fun MobileAboutSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
+fun MobileAboutSettingsCard(viewModel: MusicViewModel) {
     val context = LocalContext.current
     val state by viewModel.updateState.collectAsState()
     val installed = remember {
         "v${AppUpdateManager.getInstalledVersionName(context)} (Build ${AppUpdateManager.getInstalledVersionCode(context)})"
     }
 
-    SettingsCard("ABOUT", backdrop) {
+    SettingsCard("ABOUT") {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             val (subtitle, action) = when (val s = state) {
                 is UpdateState.Checking -> "Checking for updates…" to null
@@ -379,7 +366,7 @@ fun MobileAboutSettingsCard(viewModel: MusicViewModel, backdrop: Backdrop) {
             }
             RowLabel("App Updates", subtitle, Modifier.weight(1f).padding(end = 12.dp))
             if (action != null) {
-                ActionButton(action, backdrop) {
+                ActionButton(action) {
                     when (state) {
                         is UpdateState.UpdateAvailable, is UpdateState.ReadyToInstall ->
                             viewModel.downloadAndInstallUpdate(context)

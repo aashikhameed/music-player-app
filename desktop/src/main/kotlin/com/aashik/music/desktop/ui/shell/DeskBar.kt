@@ -75,9 +75,7 @@ internal val BarBottom = 14.dp
 private const val BarFraction = 0.92f
 
 /**
- * Content area with the floating mini player (macOS Music style): Kyant liquid glass (vibrancy, blur, lens)
- * over [backdrop], which records [content]. [overlay] draws above the content but outside the recorded
- * layer.
+ * Content area with the floating mini player (macOS Music style).
  */
 @Composable
 internal fun DeskFloatingLayer(
@@ -105,7 +103,7 @@ internal fun DeskFloatingLayer(
         val barW = maxWidth * BarFraction
         Box(
             Modifier.align(Alignment.BottomCenter).padding(bottom = BarBottom).width(barW).height(BarHeight)
-                .deskLiquid(32.dp, lens = true, surfaceAlpha = 0.9f, floating = true, blurDp = 0f).pointerInput(Unit) {}
+                .deskFill(32.dp, FloatingLift).pointerInput(Unit) {}
         ) {
             Row(Modifier.fillMaxSize().padding(start = 14.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val dim = if (song != null) 1f else 0.4f
@@ -198,7 +196,7 @@ private fun Volume() {
     val vol by DesktopAudioPlayer.volume.collectAsState()
     var open by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (open) Box(Modifier.width(90.dp)) { DeskSeekSlider(progress = { vol }, onSeek = { DesktopAudioPlayer.setVolume(it) }, compact = true, overPage = true) }
+        if (open) Box(Modifier.width(90.dp)) { DeskSeekSlider(progress = { vol }, onSeek = { DesktopAudioPlayer.setVolume(it) }, compact = true) }
         DeskIconButton(Icons.Rounded.VolumeUp, { open = !open }, size = 38.dp, glyph = 22.dp, tint = if (open) c.accent else c.textSecondary)
     }
 }

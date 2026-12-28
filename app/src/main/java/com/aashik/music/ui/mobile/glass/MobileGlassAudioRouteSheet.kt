@@ -47,7 +47,7 @@ fun MobileGlassAudioRouteSheet(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 20.dp)
             .clip(sheetShape)
-            .background(MobileTheme.panel.copy(alpha = 0.94f))
+            .background(MobileTheme.panel)
             .padding(20.dp)
     ) {
         Column(

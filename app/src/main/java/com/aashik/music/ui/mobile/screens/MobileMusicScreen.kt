@@ -33,7 +33,6 @@ import com.aashik.music.ui.mobile.glass.LiquidAlertDialog
 import com.aashik.music.ui.mobile.glass.LiquidButton
 import com.aashik.music.ui.mobile.glass.LiquidIconButton
 import com.aashik.music.ui.mobile.glass.LiquidPrimaryButton
-import com.kyant.backdrop.Backdrop
 import com.kyant.shapes.Capsule
 
 // Pre-allocated static shapes to prevent GC allocations on low-spec automotive hardware
@@ -43,7 +42,6 @@ private val ActionButtonLiquidShape = Capsule()
  * Mobile Music Screen (replaces Home).
  * Displays local available songs library with quick playback controls (Play All, Shuffle)
  * and detailed tracklist with live playing status indicators.
- * Fully powered by Kyant0/AndroidLiquidGlass components.
  */
 @Composable
 fun MobileMusicScreen(
@@ -56,7 +54,6 @@ fun MobileMusicScreen(
     onRescanClick: () -> Unit,
     onSettingsClick: () -> Unit = {},
     onDeleteSong: (Song) -> Unit = {},
-    backdrop: Backdrop? = null,
     modifier: Modifier = Modifier
 ) {
     var songToDelete by remember { mutableStateOf<Song?>(null) }
@@ -118,7 +115,7 @@ fun MobileMusicScreen(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Play All: tinted liquid glass button (catalog LiquidButton `tint`), accent hue
+                    // Play All: tinted button, accent hue
                     LiquidButton(
                         onClick = onPlayAllClick,
                         modifier = Modifier
@@ -130,19 +127,19 @@ fun MobileMusicScreen(
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = "Play All",
-                            tint = Color.White,
+                            tint = MobileTheme.text,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Play All",
-                            color = Color.White,
+                            color = MobileTheme.text,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    // Shuffle Button (Frosted Liquid Glass Button)
+                    // Shuffle Button
                     LiquidButton(
                         onClick = onShuffleClick,
                         modifier = Modifier
@@ -238,13 +235,13 @@ fun MobileMusicScreen(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "Rescan",
-                            tint = MobileTheme.onText,
+                            tint = MobileTheme.text,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Scan Media",
-                            color = MobileTheme.onText,
+                            color = MobileTheme.text,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -254,7 +251,7 @@ fun MobileMusicScreen(
         }
     }
 
-    // Modal Liquid Glass Alert Dialog rendered strictly on top of the list
+    // Modal Alert Dialog rendered strictly on top of the list
     LiquidAlertDialog(
         visible = songToDelete != null,
         onDismissRequest = { songToDelete = null },
@@ -267,8 +264,7 @@ fun MobileMusicScreen(
             songToDelete = null
         },
         dismissButtonText = "Cancel",
-        onDismissButton = { songToDelete = null },
-        backdrop = backdrop
+        onDismissButton = { songToDelete = null }
     )
 }
 }

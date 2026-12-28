@@ -3,6 +3,7 @@ package com.aashik.music.ui.mobile.glass
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -25,7 +26,7 @@ private val SearchFieldShape = RoundedCornerShape(10.dp)
 private val SearchCapsuleShape = RoundedCornerShape(20.dp)
 
 /**
- * Mobile Liquid Glass Capsule Search Bar (Height: 40pt, r=20pt).
+ * Mobile Capsule Search Bar (Height: 40pt, r=20pt).
  * Features magnifying glass, clear '✕' button, and animated 'Cancel' action.
  */
 @Composable
@@ -50,7 +51,7 @@ fun MobileGlassSearchBar(
             modifier = Modifier
                 .weight(1f)
                 .height(40.dp)
-                .floatingLiquidGlass(elementHeight = 40.dp)
+                .background(MobileTheme.raised, SearchCapsuleShape)
                 .padding(horizontal = 12.dp),
             contentAlignment = Alignment.CenterStart
         ) {

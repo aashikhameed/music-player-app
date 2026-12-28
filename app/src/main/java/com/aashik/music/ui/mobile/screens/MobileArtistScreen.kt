@@ -40,7 +40,7 @@ private val HeaderButtonShape = RoundedCornerShape(21.dp)
 /**
  * 1:1 Mobile Artist Screen matching designScreen/mobile/Artist.png.
  * Features 360pt full-bleed portrait hero header,
- * Solid White Play and Frosted Glass Shuffle capsules,
+ * Play and Shuffle capsules,
  * 4-Row 'Top Songs' section with rank numbers and artwork thumbnails,
  * 'Essential Albums' horizontal carousel, and 'About' artist biography card.
  */

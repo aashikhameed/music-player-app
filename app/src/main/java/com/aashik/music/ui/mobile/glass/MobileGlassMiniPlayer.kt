@@ -39,13 +39,9 @@ import androidx.compose.ui.unit.sp
 import com.aashik.music.model.Song
 import com.aashik.music.ui.designsystem.Icon
 import com.aashik.music.ui.designsystem.Text
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
 
+private val MiniCapsuleShape = Capsule()
 private val MiniArtShape = RoundedCornerShape(8.dp)
 
 /** Shared with the collapsed tab-bar circles so the whole dock row lines up (compact 20% reduction). */
@@ -60,8 +56,7 @@ val DockGutter = 24.dp
 /**
  * Floating mini-player capsule (designScreen/mobile/Playlist.png):
  * small rounded artwork, title + artist, plain play/pause glyph and next.
- * Same glass as the LiquidBottomTabs panel; text and icons adapt to the luminance of
- * whatever is behind the glass (catalog AdaptiveLuminanceGlassContent).
+ * Same solid fill as the tab bar.
  * [compact] hides the next button when the capsule shares the row with the collapsed tab bar.
  */
 @Composable
@@ -73,7 +68,6 @@ fun MobileGlassMiniPlayer(
     onNext: () -> Unit,
     onOpenNowPlaying: () -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop? = null,
     compact: Boolean = false,
     height: Dp = MiniPlayerHeight,
     /** Reports the capsule and artwork bounds (root coordinates) for the Now Playing hero transition. */
@@ -84,34 +78,11 @@ fun MobileGlassMiniPlayer(
     val capsuleNow = capsuleRect
     val artNow = artRect
     LaunchedEffect(capsuleNow, artNow) { if (capsuleNow != null && artNow != null) onBounds(capsuleNow, artNow) }
-    val adaptive = rememberAdaptiveLuminance()
-    val glass = floatingGlass(elementHeight = height)
     // Artwork is proportional to the capsule height and inset equally on top, bottom and start.
     val artSize = height * 0.72f
     // Type steps down with the capsule so the two-line stack keeps its padding when collapsed.
     val isSmall = height < 44.dp
-    val contentColor = adaptive.contentColor
-
-    val glassModifier = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { Capsule() },
-            effects = {
-                vibrancy()
-                if (glass.blur.value > 0f) blur(glass.blur.toPx())
-                if (glass.lensAmount.value > 0f) lens(glass.lensHeight.toPx(), glass.lensAmount.toPx())
-            },
-            shadow = { null },
-            innerShadow = { null },
-            onDrawBackdrop = { drawBackdrop ->
-                drawBackdrop()
-                adaptive.layer.record { drawBackdrop() }
-            },
-            onDrawSurface = { drawRect(MobileTheme.panel.copy(alpha = glass.surfaceAlpha)) }
-        )
-    } else {
-        Modifier.clip(Capsule()).background(MobileTheme.panel)
-    }
+    val contentColor = MobileTheme.text
 
     // Generous horizontal margin keeps artwork and controls clear of the capsule end curves
     val innerStartPadding = if (isSmall) 12.dp else 16.dp
@@ -121,7 +92,7 @@ fun MobileGlassMiniPlayer(
         modifier = modifier
             .height(height)
             .onGloballyPositioned { capsuleRect = it.boundsInRoot() }
-            .then(glassModifier)
+            .background(MobileTheme.floating, MiniCapsuleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -146,7 +117,7 @@ fun MobileGlassMiniPlayer(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = adaptive.secondaryColor, modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = MobileTheme.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -167,7 +138,7 @@ fun MobileGlassMiniPlayer(
             )
             Text(
                 text = currentSong?.artist ?: "",
-                color = adaptive.secondaryColor,
+                color = MobileTheme.textSecondary,
                 fontSize = if (isSmall) 11.sp else 12.sp,
                 lineHeight = if (isSmall) 13.sp else 14.sp,
                 maxLines = 1,

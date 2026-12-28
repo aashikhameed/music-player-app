@@ -248,24 +248,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
 
-    // ── Liquid Glass Effect Preferences (Persisted in SharedPreferences) ──
-    private val glassPrefs = application.getSharedPreferences("glass_settings", Context.MODE_PRIVATE)
-
-    private val _glassBlurRadius = MutableStateFlow(glassPrefs.getFloat("glass_blur", 8f))
-    val glassBlurRadius: StateFlow<Float> = _glassBlurRadius.asStateFlow()
-
-    private val _glassRefractionHeight = MutableStateFlow(glassPrefs.getFloat("glass_refraction_height", 24f))
-    val glassRefractionHeight: StateFlow<Float> = _glassRefractionHeight.asStateFlow()
-
-    private val _glassRefractionAmount = MutableStateFlow(glassPrefs.getFloat("glass_refraction_amount", 24f))
-    val glassRefractionAmount: StateFlow<Float> = _glassRefractionAmount.asStateFlow()
-
-    private val _glassChromaticAberration = MutableStateFlow(glassPrefs.getBoolean("glass_chromatic", true))
-    val glassChromaticAberration: StateFlow<Boolean> = _glassChromaticAberration.asStateFlow()
-
-    private val _glassSurfaceAlpha = MutableStateFlow(glassPrefs.getFloat("glass_surface_alpha", 0.4f))
-    val glassSurfaceAlpha: StateFlow<Float> = _glassSurfaceAlpha.asStateFlow()
-
     private val _isDriveModeOpen = MutableStateFlow(false)
     val isDriveModeOpen: StateFlow<Boolean> = _isDriveModeOpen.asStateFlow()
 
@@ -974,53 +956,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleSettings() {
         _isSettingsOpen.value = !_isSettingsOpen.value
-    }
-
-    // ── Liquid Glass Effect Controls ──
-    fun updateGlassBlur(value: Float) {
-        val clamped = value.coerceIn(0f, 32f)
-        _glassBlurRadius.value = clamped
-        glassPrefs.edit().putFloat("glass_blur", clamped).apply()
-    }
-
-    fun updateGlassRefractionHeight(value: Float) {
-        val clamped = value.coerceIn(0f, 32f)
-        _glassRefractionHeight.value = clamped
-        glassPrefs.edit().putFloat("glass_refraction_height", clamped).apply()
-    }
-
-    fun updateGlassRefractionAmount(value: Float) {
-        val clamped = value.coerceIn(0f, 48f)
-        _glassRefractionAmount.value = clamped
-        glassPrefs.edit().putFloat("glass_refraction_amount", clamped).apply()
-    }
-
-    fun updateGlassChromaticAberration(enabled: Boolean) {
-        _glassChromaticAberration.value = enabled
-        glassPrefs.edit().putBoolean("glass_chromatic", enabled).apply()
-    }
-
-    fun updateGlassSurfaceAlpha(value: Float) {
-        val clamped = value.coerceIn(0.05f, 0.95f)
-        _glassSurfaceAlpha.value = clamped
-        glassPrefs.edit().putFloat("glass_surface_alpha", clamped).apply()
-    }
-
-    fun resetGlassSettings() {
-        // Catalog (AndroidLiquidGlass) values — the "Default" glass style.
-        updateGlassBlur(8f)
-        updateGlassRefractionHeight(24f)
-        updateGlassRefractionAmount(24f)
-        updateGlassChromaticAberration(true)
-        updateGlassSurfaceAlpha(0.4f)
-    }
-
-    fun setGlassPreset(blur: Float, height: Float, amount: Float, chromatic: Boolean, alpha: Float) {
-        updateGlassBlur(blur)
-        updateGlassRefractionHeight(height)
-        updateGlassRefractionAmount(amount)
-        updateGlassChromaticAberration(chromatic)
-        updateGlassSurfaceAlpha(alpha)
     }
 
     fun openDriveMode() {

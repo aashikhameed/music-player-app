@@ -49,12 +49,9 @@ import com.aashik.music.model.Song
 import com.aashik.music.ui.designsystem.CircularProgressIndicator
 import com.aashik.music.ui.mobile.glass.MobilePalette
 import com.aashik.music.ui.mobile.glass.MobileTheme
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.vibrancy
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Car / landscape liquid glass design tokens (1280×720 @ 160 dpi → 1 dp = 1 px).
+// Car / landscape design tokens (1280×720 @ 160 dpi → 1 dp = 1 px).
 // Flat MobileTheme colours only: no gradients, borders or shadows (AGENTS.md §1, §7).
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -66,40 +63,6 @@ internal val LocalCarPalette = compositionLocalOf<MobilePalette?> { null }
 
 internal val carPalette: MobilePalette
     @Composable get() = LocalCarPalette.current ?: MobileTheme.palette
-
-/** Library layer recorded for the glass surfaces (capsule, sheets); null outside CarGlassApp. */
-internal val LocalCarBackdrop = compositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
-
-/**
- * Frosted liquid-glass surface (vibrancy + blur, no lens: the lens stays on the seek slider only).
- * Needs RenderEffect blur (API 31+); older headunits (Android 9) keep the flat solid panel and skip
- * the backdrop capture entirely.
- */
-@Composable
-internal fun Modifier.carGlass(radius: Dp, flatShape: androidx.compose.ui.graphics.Shape, flatAlpha: Float = 1f): Modifier {
-    val backdrop = LocalCarBackdrop.current
-    val cfg = com.aashik.music.ui.mobile.glass.LocalGlassConfig.current
-    val glassShape = remember(radius) { com.kyant.shapes.RoundedRectangle(radius) }
-    if (backdrop == null || android.os.Build.VERSION.SDK_INT < 31) {
-        return this.background(MobileTheme.panel.copy(alpha = flatAlpha), flatShape)
-    }
-    val surface = MobileTheme.panel.copy(alpha = cfg.surfaceAlpha.coerceAtLeast(0.55f))
-    val blurPx = cfg.blurRadius
-    val base = MobileTheme.background // regions outside the recorded library layer stay opaque
-    return this.drawBackdrop(
-        backdrop = backdrop,
-        shape = { glassShape },
-        effects = {
-            vibrancy()
-            if (blurPx.value > 0f) blur(blurPx.toPx())
-        },
-        highlight = { null },
-        shadow = { null },
-        innerShadow = { null },
-        onDrawBackdrop = { drawBackdrop -> drawRect(base); drawBackdrop() },
-        onDrawSurface = { drawRect(surface) }
-    )
-}
 
 internal object CarDims {
     val SidebarWidth = 240.dp

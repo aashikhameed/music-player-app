@@ -20,7 +20,7 @@ import com.aashik.music.ui.designsystem.Text
 
 /**
  * Play + Shuffle capsules shared by the album, artist and playlist headers.
- * Both are liquid-glass buttons (Play tinted with the accent colour).
+ * Both are solid buttons (Play tinted with the accent colour).
  */
 @Composable
 fun MobilePlayShuffleRow(

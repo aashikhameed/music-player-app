@@ -48,9 +48,6 @@ import com.aashik.music.ui.SongLoadingBar
 import com.aashik.music.ui.car.AutoHudInactivityWatcher
 import com.aashik.music.ui.mobile.glass.AppThemeMode
 import com.aashik.music.ui.mobile.glass.LiquidAlertDialog
-import com.aashik.music.ui.mobile.glass.LiquidGlassConfig
-import com.aashik.music.ui.mobile.glass.LocalGlassConfig
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.aashik.music.ui.mobile.glass.MobilePalettes
 import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.utils.loadAlbumArt
@@ -65,12 +62,10 @@ import kotlinx.coroutines.withContext
 private const val CarHeroArtPx = 520
 
 /**
- * Car / landscape root (1280×720 @ 160 dpi) in the liquid glass design:
+ * Car / landscape root (1280×720 @ 160 dpi):
  * solid sidebar + content pane + floating playback capsule; Now Playing (Drive HUD),
  * Settings and Equalizer take over the full screen. Themes follow Light / Dark / Artwork.
- *
- * Only the Now Playing seek slider samples a backdrop (AGENTS.md §7); every other surface
- * here is a flat MobileTheme colour.
+ * Every surface is a flat MobileTheme colour (AGENTS.md §7).
  */
 @Composable
 fun CarGlassApp(viewModel: MusicViewModel) {
@@ -142,22 +137,6 @@ fun CarGlassApp(viewModel: MusicViewModel) {
         }
     }
 
-    // Glass used by the seek slider (the only lens element on the headunit).
-    val glassBlur by viewModel.glassBlurRadius.collectAsState()
-    val glassRefractionHeight by viewModel.glassRefractionHeight.collectAsState()
-    val glassRefractionAmount by viewModel.glassRefractionAmount.collectAsState()
-    val glassChromatic by viewModel.glassChromaticAberration.collectAsState()
-    val glassSurfaceAlpha by viewModel.glassSurfaceAlpha.collectAsState()
-    val glassConfig = remember(glassBlur, glassRefractionHeight, glassRefractionAmount, glassChromatic, glassSurfaceAlpha) {
-        LiquidGlassConfig(
-            blurRadius = glassBlur.dp,
-            refractionHeight = glassRefractionHeight.dp,
-            refractionAmount = glassRefractionAmount.dp,
-            chromaticAberration = glassChromatic,
-            surfaceAlpha = glassSurfaceAlpha
-        )
-    }
-
     // ─── Inactivity → Auto HUD (any touch resets the timer) ─────────────────────
     val userInteractionChannel = remember { Channel<Unit>(Channel.CONFLATED) }
     AutoHudInactivityWatcher(viewModel = viewModel, userInteractionChannel = userInteractionChannel)
@@ -195,11 +174,7 @@ fun CarGlassApp(viewModel: MusicViewModel) {
         }
     }
 
-    // The library is only recorded into a backdrop while a glass sheet samples it; otherwise every
-    // scroll frame would re-render the list into a blur layer for nothing.
-    val libraryBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-    val glassSheetOpen = isQueueOpen || songForActions != null
-    CompositionLocalProvider(LocalGlassConfig provides glassConfig, LocalDriveSide provides driveSide, LocalCarBackdrop provides if (glassSheetOpen) libraryBackdrop else null) {
+    CompositionLocalProvider(LocalDriveSide provides driveSide) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -243,12 +218,6 @@ fun CarGlassApp(viewModel: MusicViewModel) {
                     if (isLoading) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { SongLoadingBar(viewModel) }
                     } else {
-                        // Only the list is recorded for the glass surfaces (the capsule sits outside the layer).
-                        Box(
-                            Modifier.fillMaxSize().background(MobileTheme.background).then(
-                                if (glassSheetOpen && android.os.Build.VERSION.SDK_INT >= 31) Modifier.layerBackdrop(libraryBackdrop) else Modifier
-                            )
-                        ) {
                         CarLibraryPane(
                             viewModel = viewModel,
                             songs = songs,
@@ -263,7 +232,6 @@ fun CarGlassApp(viewModel: MusicViewModel) {
                             onSongActions = { songForActions = it },
                             modifier = Modifier.fillMaxSize()
                         )
-                        }
                     }
                     androidx.compose.animation.AnimatedVisibility( // plain overload (not RowScope)
                         visible = currentSong != null && !hideBottomBar,

@@ -118,7 +118,7 @@ private fun GenreDetail(
     }
     Column(modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            DeskIconButton(Icons.Rounded.ArrowBack, onBack, size = 40.dp, glyph = 20.dp, glass = true)
+            DeskIconButton(Icons.Rounded.ArrowBack, onBack, size = 40.dp, glyph = 20.dp, solid = true)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(cat.title, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)

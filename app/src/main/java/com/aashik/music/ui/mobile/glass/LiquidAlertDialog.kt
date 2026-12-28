@@ -26,28 +26,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
 
 private val AlertDialogShape = RoundedCornerShape(24.dp)
 
-/**
- * Liquid Glass Alert Dialog.
- * 
- * Canonical Reference:
- * /Users/aashikhameed/Documents/aashik/projects/AndroidLiquidGlass/app/src/commonMain/kotlin/com/kyant/backdrop/catalog
- * 
- * Floating popup with refraction, specular highlight, and LiquidButton actions.
- */
+/** Alert dialog on a solid card with [LiquidButton] actions. */
 @Composable
 fun LiquidAlertDialog(
     visible: Boolean,
@@ -59,9 +45,8 @@ fun LiquidAlertDialog(
     dismissButtonText: String? = null,
     onDismissButton: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop? = null,
-    confirmTint: Color = MobileTheme.accent, // Ice-Cyan
-    surfaceColor: Color = MobileTheme.panel.copy(alpha = 0.92f)
+    confirmTint: Color = MobileTheme.accent,
+    surfaceColor: Color = MobileTheme.raised
 ) {
     AnimatedVisibility(
         visible = visible,
@@ -90,32 +75,12 @@ fun LiquidAlertDialog(
                 enter = scaleIn(initialScale = 0.90f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
                 exit = scaleOut(targetScale = 0.90f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
             ) {
-                val backdropModifier = if (backdrop != null) {
-                    Modifier.drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { AlertDialogShape },
-                        effects = {
-                            vibrancy()
-                            blur(24f.dp.toPx())
-                            lens(16f.dp.toPx(), 28f.dp.toPx(), chromaticAberration = true)
-                        },
-                        highlight = { Highlight.Default },
-                        shadow = { null },
-                        innerShadow = { null },
-                        onDrawSurface = { drawRect(surfaceColor) }
-                    )
-                } else {
-                    Modifier
-                        .clip(AlertDialogShape)
-                        .background(surfaceColor)
-                }
-
                 Box(
                     modifier = modifier
                         .fillMaxWidth()
                         .widthIn(max = 340.dp)
                         .padding(horizontal = 24.dp)
-                        .then(backdropModifier)
+                        .background(surfaceColor, AlertDialogShape)
                         .padding(horizontal = 24.dp, vertical = 20.dp)
                 ) {
                     Column(
@@ -148,7 +113,6 @@ fun LiquidAlertDialog(
                             if (dismissButtonText != null && onDismissButton != null) {
                                 LiquidButton(
                                     onClick = onDismissButton,
-                                    backdrop = backdrop,
                                     surfaceColor = MobileTheme.text.copy(alpha = 0.08f),
                                     modifier = Modifier.weight(1f)
                                 ) {
@@ -163,13 +127,12 @@ fun LiquidAlertDialog(
 
                             LiquidButton(
                                 onClick = onConfirm,
-                                backdrop = backdrop,
                                 tint = confirmTint,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
                                     text = confirmButtonText,
-                                    color = Color.White,
+                                    color = MobileTheme.text,
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )

@@ -38,7 +38,7 @@ private val HeaderButtonShape = RoundedCornerShape(22.dp)
 /**
  * 1:1 Mobile Album Screen matching designScreen/mobile/Album.png.
  * Features 240x240pt centered artwork, format badge pills,
- * Solid White Play and Frosted Glass Shuffle pill buttons,
+ * Play and Shuffle pill buttons,
  * expandable editorial review, and clean numbered tracklist without thumbnails.
  */
 @Composable

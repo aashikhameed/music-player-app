@@ -145,7 +145,7 @@ internal fun CarQueueSheet(visible: Boolean, viewModel: MusicViewModel, onClose:
                     .width(480.dp)
                     .fillMaxHeight()
                     .padding(12.dp)
-                    .carGlass(24.dp, CarSheetShape)
+                    .background(MobileTheme.panel, CarSheetShape)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .statusBarsPadding()
             ) {

@@ -58,8 +58,10 @@ This automated gatekeeper enforces:
 
 ---
 
-## 7. Liquid Glass Reference & Implementation Guidelines
-- **Canonical Reference Codebase**: When implementing, updating, debugging, or styling liquid glass components (`drawBackdrop`, optical lenses, vibrancy, chromatic aberration, specular highlights, shadows, interactive spring physics, and damped drag gestures), always refer to the canonical catalog codebase at:
-  `/Users/aashikhameed/Documents/aashik/projects/AndroidLiquidGlass/app/src/commonMain/kotlin/com/kyant/backdrop/catalog`
-- **Component Scope**: Only the seekbar slider (`LiquidSlider`) must use liquid glass backdrop sampling and optical lens refraction. Other navigation elements (e.g. `MobileGlassBottomNavBar`, mini-player) must remain solid/semi-translucent without lens distortion bubbles.
+## 7. Solid Surfaces (no glass)
+- **No glass anywhere** (user decision, 2026-12-28; phone, headunit and Mac): no backdrop sampling, blur-behind, lens refraction, specular highlights or translucent panels, and do not re-add the `io.github.kyant0:backdrop` library. `io.github.kyant0:shapes` (capsule shapes) is fine.
+- **Fills are opaque**: phone cards, fields and buttons use `MobileTheme.raised`, floating bars `MobileTheme.floating` (`ui/mobile/glass/SolidSurface.kt`); car surfaces use `MobileTheme.panel`; the Mac app uses `Modifier.deskFill`.
+- **Sliders and switches** (`LiquidSlider`, `LiquidToggle`) have a solid track and a solid knob that grows slightly while pressed.
+- **Names are historical**: `Liquid*` / `Glass*` files and components are plain solid controls.
+- **Still allowed**: the blurred cover used as the Now Playing *background*, and dimming scrims behind sheets and over video.
 - **Styling Constraints**: Strictly NEVER apply border color or border width (`border = null`, no borders).

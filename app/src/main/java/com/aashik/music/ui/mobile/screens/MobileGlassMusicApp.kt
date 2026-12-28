@@ -31,8 +31,6 @@ import com.aashik.music.model.domain.DomainArtist
 import com.aashik.music.model.domain.DomainPlaylist
 import com.aashik.music.ui.mobile.glass.*
 import com.aashik.music.viewmodel.MusicViewModel
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 class DetailStack {
     val items = mutableStateListOf<MobileDetailDestination>()
@@ -56,9 +54,9 @@ sealed interface MobileDetailDestination {
 
 /**
  * Mobile Root Shell for Portrait Android Devices.
- * Implements modern fluid liquid glass mobile portrait architecture:
- * - Fluid animated canvas (MobileLiquidContainer)
- * - 5-tab floating glass bottom bar (Home, New, Radio, Library, Search)
+ * Implements the portrait architecture:
+ * - Flat theme background (MobileLiquidContainer)
+ * - Floating solid bottom bar (Music, Library, Search)
  * - Detail screen navigation stack (Album, Artist, Playlist)
  * - Floating mini-player capsule dock (361x56pt, r=28pt)
  * - Smooth spring modal presentation of MobileGlassNowPlaying
@@ -72,22 +70,6 @@ fun MobileGlassMusicApp(
     val songs by viewModel.songs.collectAsState()
     val currentSong by viewModel.currentSong.collectAsState()
     val isPlaying by viewModel.isPlaying.collectAsState()
-
-    val glassBlur by viewModel.glassBlurRadius.collectAsState()
-    val glassRefractionHeight by viewModel.glassRefractionHeight.collectAsState()
-    val glassRefractionAmount by viewModel.glassRefractionAmount.collectAsState()
-    val glassChromatic by viewModel.glassChromaticAberration.collectAsState()
-    val glassSurfaceAlpha by viewModel.glassSurfaceAlpha.collectAsState()
-
-    val glassConfig = remember(glassBlur, glassRefractionHeight, glassRefractionAmount, glassChromatic, glassSurfaceAlpha) {
-        LiquidGlassConfig(
-            blurRadius = glassBlur.dp,
-            refractionHeight = glassRefractionHeight.dp,
-            refractionAmount = glassRefractionAmount.dp,
-            chromaticAberration = glassChromatic,
-            surfaceAlpha = glassSurfaceAlpha
-        )
-    }
 
     val favoritePaths by viewModel.favoritePaths.collectAsState()
     val isEqualizerOpen by viewModel.isEqualizerOpen.collectAsState()
@@ -192,10 +174,6 @@ fun MobileGlassMusicApp(
     }
     val isQueueOpen by viewModel.isQueueOpen.collectAsState()
 
-    // Kyant0/AndroidLiquidGlass backdrop layer recorder
-    val backdrop = rememberLayerBackdrop()
-    val navBackdrop = rememberLayerBackdrop()
-
     // Navigating to another tab or screen always restores the full tab bar.
     LaunchedEffect(selectedTab, activeDetail) {
         barCollapsed = false
@@ -261,24 +239,12 @@ fun MobileGlassMusicApp(
         )
     }
 
-    CompositionLocalProvider(LocalGlassConfig provides glassConfig, LocalSongActions provides songActions) {
+    CompositionLocalProvider(LocalSongActions provides songActions) {
         MobileLiquidContainer(
-            backdrop = backdrop,
             modifier = modifier
         ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Records background + screen content so the floating glass (mini-player, nav bar)
-            // genuinely refracts what scrolls behind it. In-content glass keeps using `backdrop`.
-            Box(modifier = Modifier.fillMaxSize().layerBackdrop(navBackdrop)) {
-            // ─── BACKGROUND CANVAS (CAPTURED TO BACKDROP) ────────────────────────
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MobileTheme.background)
-                    .layerBackdrop(backdrop)
-            )
-
-            // ─── MAIN CONTENT HOST (CAN FREELY USE LIQUID GLASS COMPONENTS) ──────
+            // ─── MAIN CONTENT HOST ──────────────────────────────────────────────
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -359,7 +325,6 @@ fun MobileGlassMusicApp(
                         is MobileDetailDestination.Settings -> {
                             MobileSettingsScreen(
                                 viewModel = viewModel,
-                                backdrop = backdrop,
                                 onBack = { activeDetail = null }
                             )
                         }
@@ -377,8 +342,7 @@ fun MobileGlassMusicApp(
                                 onShuffleClick = { shuffleAll(songs) },
                                 onRescanClick = { viewModel.refetchSongs() },
                                 onSettingsClick = { activeDetail = MobileDetailDestination.Settings },
-                                onDeleteSong = { song -> viewModel.deleteSong(song) },
-                                backdrop = backdrop
+                                onDeleteSong = { song -> viewModel.deleteSong(song) }
                             )
                         }
                         MobileNavTab.LIBRARY -> {
@@ -419,9 +383,7 @@ fun MobileGlassMusicApp(
                 }
             }
 
-            }
-
-            // ─── FLOATING GLASS TOOLBAR (detail screens) + TOP SAFE-AREA SCRIM ───
+            // ─── FLOATING TOOLBAR (detail screens) + TOP SAFE-AREA SCRIM ───
             val detailForToolbar = activeDetail
             if (detailForToolbar != null && detailForToolbar !is MobileDetailDestination.Settings && !isNowPlayingExpanded) {
                 val density = androidx.compose.ui.platform.LocalDensity.current
@@ -462,7 +424,6 @@ fun MobileGlassMusicApp(
                     title = toolbarTitle,
                     titleVisibility = titleVisibility,
                     onBack = { activeDetail = null },
-                    backdrop = navBackdrop,
                     actions = if (collection.isNotEmpty()) listOf(
                         ToolbarAction(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add all to Queue") {
                             collection.forEach { viewModel.addToQueue(it) }
@@ -477,8 +438,8 @@ fun MobileGlassMusicApp(
                 )
             }
 
-            // ─── BOTTOM DOCK: MINI-PLAYER + LIQUID TAB BAR ──────────────────────
-            // Scrolling down collapses the tab bar into two glass circles (current tab, Search)
+            // ─── BOTTOM DOCK: MINI-PLAYER + TAB BAR ──────────────────────
+            // Scrolling down collapses the tab bar into two round buttons (current tab, Search)
             // and the mini-player drops into the same row between them (Playlist.png reference);
             // scrolling up restores the full bar with the mini-player above it.
             val collapsedBottom = 16.dp + (64.dp - CollapsedDockHeight) / 2
@@ -498,7 +459,6 @@ fun MobileGlassMusicApp(
                     if (collapse < 0.999f) {
                         MobileGlassBottomNavBar(
                             selectedTab = selectedTab,
-                            backdrop = navBackdrop,
                             onTabSelected = {
                                 detailStack.items.clear() // Return to root tab view
                                 selectedTab = it
@@ -522,7 +482,6 @@ fun MobileGlassMusicApp(
                         GlassCircleButton(
                             icon = leftTab.icon,
                             contentDescription = "Show tabs",
-                            backdrop = navBackdrop,
                             tint = if (selectedTab != MobileNavTab.SEARCH) MobileTheme.accent else null,
                             onClick = { barCollapsed = false },
                             size = CollapsedDockHeight,
@@ -538,7 +497,6 @@ fun MobileGlassMusicApp(
                         GlassCircleButton(
                             icon = MobileNavTab.SEARCH.icon,
                             contentDescription = "Search",
-                            backdrop = navBackdrop,
                             tint = if (selectedTab == MobileNavTab.SEARCH) MobileTheme.accent else null,
                             onClick = {
                                 detailStack.items.clear()
@@ -568,7 +526,6 @@ fun MobileGlassMusicApp(
                             currentSong = currentSong,
                             isPlaying = isPlaying,
                             albumArt = thumbArt,
-                            backdrop = navBackdrop,
                             compact = barCollapsed,
                             height = miniHeight,
                             onPlayPause = { viewModel.togglePlayPause() },
@@ -655,13 +612,13 @@ fun MobileGlassMusicApp(
                 )
             }
 
-            // ─── FULL-SCREEN EQUALIZER (Liquid Glass) ──────────────────────────
+            // ─── FULL-SCREEN EQUALIZER ──────────────────────────
             if (isEqualizerOpen) {
                 Box(Modifier.fillMaxSize().background(MobileTheme.background)) {
                     com.aashik.music.ui.car.glass.CarEqualizerScreen(
                         viewModel = viewModel,
                         onClose = { viewModel.closeEqualizer() },
-                        glass = true
+                        phone = true
                     )
                 }
             }

@@ -6,10 +6,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -19,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import java.awt.image.BufferedImage
 
 /**
- * Desktop liquid-glass design tokens, ported from the headunit (landscape) design:
+ * Desktop design tokens, ported from the headunit (landscape) design:
  * flat colours, no borders or shadows, accent taken from the artwork.
  */
 internal data class DeskPalette(
@@ -84,35 +80,19 @@ internal fun deskPalette(mode: DeskThemeMode, art: ImageBitmap?): DeskPalette = 
     DeskThemeMode.ARTWORK -> deskPaletteFromArt(art)
 }
 
-/** Whole page (wallpaper + sidebar + content + panel): sampled by floating glass (mini player, suggestions, sheets). */
-internal val LocalDeskBackdrop = compositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
-
-/** Wallpaper only: sampled by glass that lives on the page itself (sidebar, panels, cards, pills, buttons). */
-internal val LocalDeskWallpaper = compositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
-
-/** Real Kyant liquid glass: vibrancy + blur + (optional) lens over the page behind. Flat panel when no backdrop. */
+/**
+ * Opaque fill for controls and floating UI. [lift] is how far the panel colour moves towards the text
+ * colour: 0 for the sidebar and side panel, a little for floating bars and sheets, more for controls
+ * so they stand out on cards. No glass, border or shadow (AGENTS.md §7).
+ */
 @Composable
-internal fun Modifier.deskLiquid(radius: androidx.compose.ui.unit.Dp, lens: Boolean = true, surfaceAlpha: Float = 0.35f, floating: Boolean = false, blurDp: Float = 2f, rim: Boolean = floating): Modifier {
-    // Glass never samples a layer it is drawn into: page items use the wallpaper, floating items the whole page.
-    val backdrop = if (floating) LocalDeskBackdrop.current else LocalDeskWallpaper.current
+internal fun Modifier.deskFill(radius: androidx.compose.ui.unit.Dp, lift: Float = ControlLift): Modifier {
     val c = Desk.c
-    val shape = remember(radius) { com.kyant.shapes.RoundedRectangle(radius) }
-    if (backdrop == null) return background(c.panel.copy(alpha = 0.92f), RoundedCornerShape(radius))
-    val surface = c.panel.copy(alpha = surfaceAlpha)
-    return drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            if (!floating) vibrancy()
-            if (blurDp > 0f) blur(blurDp.dp.toPx())
-            if (lens) lens(if (floating) 20.dp.toPx() else 12.dp.toPx(), if (floating) 40.dp.toPx() else 24.dp.toPx())
-        },
-        highlight = { if (rim) com.kyant.backdrop.highlight.Highlight.Ambient else null },
-        shadow = { null },
-        innerShadow = { null },
-                onDrawSurface = { drawRect(surface) }
-    )
+    return background(androidx.compose.ui.graphics.lerp(c.panel, c.text, lift), RoundedCornerShape(radius))
 }
+
+internal const val ControlLift = 0.12f
+internal const val FloatingLift = 0.04f
 
 internal val LocalDesk = compositionLocalOf { DeskDark }
 
@@ -128,10 +108,6 @@ internal val DeskItem = RoundedCornerShape(14.dp)
 internal val DeskArt8 = RoundedCornerShape(8.dp)
 internal val DeskHeroArt = RoundedCornerShape(16.dp)
 internal val DeskCapsule = RoundedCornerShape(34.dp)
-
-/** Translucent frosted panel (flat fill; the desktop has no backdrop lens, see layout notes). */
-@Composable
-internal fun Modifier.deskGlass(shape: Shape, alpha: Float = 0.82f): Modifier = background(Desk.c.panel.copy(alpha = alpha), shape)
 
 /** Accent colour from artwork: saturation-weighted average, lifted so it reads on the dark background. */
 internal fun deskPaletteFromArt(art: ImageBitmap?): DeskPalette {
@@ -167,7 +143,7 @@ internal fun deskFormatTime(ms: Long): String {
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
-/** Plain (non-glass) base surface: sidebar, cards, tiles and side panels. Glass is reserved for controls and floating UI. */
+/** Quiet base surface for cards and tiles. */
 @Composable
 internal fun Modifier.deskSurface(radius: androidx.compose.ui.unit.Dp): Modifier {
     val c = Desk.c

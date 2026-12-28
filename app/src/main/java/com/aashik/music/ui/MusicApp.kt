@@ -138,10 +138,10 @@ fun MusicApp() {
         isDarkMode = isDarkMode
     ) {
         if (isCarLandscape) {
-            // Automotive Headunit (1280×720): liquid glass car layout (CAR_LAYOUT_REDESIGN_PLAN.md)
+            // Automotive Headunit (1280×720): car layout (CAR_LAYOUT_REDESIGN_PLAN.md)
             com.aashik.music.ui.car.glass.CarGlassApp(viewModel)
         } else {
-            // Mobile Portrait: Liquid Glass UI
+            // Mobile Portrait
             com.aashik.music.ui.mobile.screens.MobileGlassMusicApp(viewModel)
         }
         AppUpdateDialog(viewModel = viewModel)

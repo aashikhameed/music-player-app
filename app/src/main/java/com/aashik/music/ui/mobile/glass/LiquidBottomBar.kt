@@ -3,6 +3,7 @@ package com.aashik.music.ui.mobile.glass
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,12 +33,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -50,30 +50,17 @@ import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
 import com.aashik.music.ui.designsystem.Icon
 import com.aashik.music.ui.designsystem.Text
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
 import com.kyant.shapes.Capsule
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
 
-val LocalLiquidBottomTabScale =
-    staticCompositionLocalOf { { 1f } }
+private val TabCapsuleShape = Capsule()
 
 val LocalLiquidBottomTabAlpha =
     staticCompositionLocalOf<(Int) -> Float> { { 1f } }
 
-/**
- * 1:1 Implementation of LiquidBottomTab from Kyant0/AndroidLiquidGlass.
- * Source: /Users/aashikhameed/Documents/aashik/projects/AndroidLiquidGlass/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTab.kt
- */
+/** One tab: icon over label. Its alpha follows how far the pill is from it. */
 @Composable
 fun RowScope.LiquidBottomTab(
     onClick: () -> Unit,
@@ -81,11 +68,10 @@ fun RowScope.LiquidBottomTab(
     index: Int = -1,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val scale = LocalLiquidBottomTabScale.current
     val alphaProvider = LocalLiquidBottomTabAlpha.current
     Column(
         modifier
-            .clip(Capsule())
+            .clip(TabCapsuleShape)
             .clickable(
                 interactionSource = null,
                 indication = null,
@@ -95,9 +81,6 @@ fun RowScope.LiquidBottomTab(
             .fillMaxHeight()
             .weight(1f)
             .graphicsLayer {
-                val scaleValue = scale()
-                scaleX = scaleValue
-                scaleY = scaleValue
                 if (index >= 0) {
                     alpha = alphaProvider(index)
                 }
@@ -109,23 +92,19 @@ fun RowScope.LiquidBottomTab(
 }
 
 /**
- * 1:1 Implementation of LiquidBottomTabs from Kyant0/AndroidLiquidGlass.
- * Source: /Users/aashikhameed/Documents/aashik/projects/AndroidLiquidGlass/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt
+ * Solid tab bar with a solid pill behind the current tab; the pill can be dragged across the tabs
+ * and drops onto the nearest one. No glass, border or shadow (AGENTS.md §7).
  */
 @Composable
 fun LiquidBottomTabs(
     selectedTabIndex: () -> Int,
     onTabSelected: (index: Int) -> Unit,
-    backdrop: Backdrop,
     tabsCount: Int,
     modifier: Modifier = Modifier,
     accentColor: Color = MobileTheme.accent,
-    containerColor: Color = MobileTheme.panel.copy(LocalGlassConfig.current.surfaceAlpha),
-    luminanceLayer: androidx.compose.ui.graphics.layer.GraphicsLayer? = null,
+    containerColor: Color = MobileTheme.floating,
     content: @Composable RowScope.() -> Unit
 ) {
-    val tabsBackdrop = rememberLayerBackdrop()
-    val glass = floatingGlass(elementHeight = 64.dp)
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
 
     BoxWithConstraints(
@@ -149,7 +128,7 @@ fun LiquidBottomTabs(
 
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        // Used to detect the finger leaving the screen: the lens then drops onto the nearest tab.
+        // Used to detect the finger leaving the screen: the pill then drops onto the nearest tab.
         var indicatorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
         val windowInfo = LocalWindowInfo.current
         val edgeSlopPx = with(density) { 6.dp.toPx() }
@@ -160,7 +139,7 @@ fun LiquidBottomTabs(
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 78f / 56f,
+                pressedScale = 60f / 56f,
                 onDragStarted = {},
                 shouldRelease = { change ->
                     val coords = indicatorCoords
@@ -202,154 +181,91 @@ fun LiquidBottomTabs(
             }
         }
 
-        val interactiveHighlight = remember(animationScope) {
-            InteractiveHighlight(
-                animationScope = animationScope,
-                position = { size, _ ->
-                    Offset(
-                        if (isLtr) (dampedDragAnimation.value + 0.5f) * tabWidth + panelOffset
-                        else size.width - (dampedDragAnimation.value + 0.5f) * tabWidth + panelOffset,
-                        size.height / 2f
-                    )
-                }
-            )
-        }
+        val indicatorColor = lerp(containerColor, MobileTheme.text, 0.12f)
 
-        CompositionLocalProvider(
-            LocalLiquidBottomTabAlpha provides { tabIndex: Int ->
-                if (targetIndex < 0) 1f
-                else (abs(dampedDragAnimation.value - tabIndex.toFloat()) / 0.5f).fastCoerceIn(0f, 1f)
-            }
+        Box(
+            Modifier
+                .graphicsLayer {
+                    translationX = panelOffset
+                    val scale = lerp(1f, 1f + 8f.dp.toPx() / size.width, dampedDragAnimation.pressProgress)
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .background(containerColor, TabCapsuleShape)
+                .height(64f.dp)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.CenterStart
         ) {
-            Row(
-                Modifier
-                    .graphicsLayer {
-                        translationX = panelOffset
-                    }
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = { Capsule() },
-                        // 1:1 catalog LiquidBottomTabs panel: vibrancy + light blur + resting lens.
-                        effects = {
-                            vibrancy()
-                            if (glass.blur.value > 0f) blur(glass.blur.toPx())
-                            if (glass.lensAmount.value > 0f) lens(glass.lensHeight.toPx(), glass.lensAmount.toPx())
-                        },
-                        layerBlock = {
-                            val progress = dampedDragAnimation.pressProgress
-                            val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)
-                            scaleX = scale
-                            scaleY = scale
-                        },
-                        shadow = { null },
-                        onDrawBackdrop = { drawBackdrop ->
-                            drawBackdrop()
-                            luminanceLayer?.record { drawBackdrop() }
-                        },
-                        onDrawSurface = { drawRect(containerColor) }
-                    )
-                    .then(interactiveHighlight.modifier)
-                    .height(64f.dp)
-                    .fillMaxWidth()
-                    .padding(4f.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = content
-            )
-        }
-
-        if (targetIndex in 0 until tabsCount) {
-            CompositionLocalProvider(
-                LocalLiquidBottomTabAlpha provides { _: Int -> 1f },
-                LocalLiquidBottomTabScale provides {
-                    lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
-                }
-            ) {
-                Row(
+            if (targetIndex in 0 until tabsCount) {
+                // Solid pill behind the current tab
+                Box(
                     Modifier
-                        .clearAndSetSemantics {}
-                        .alpha(0f)
-                        .layerBackdrop(tabsBackdrop)
-                        .graphicsLayer {
-                            translationX = panelOffset
-                        }
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { Capsule() },
-                            effects = {
-                                val progress = dampedDragAnimation.pressProgress
-                                vibrancy()
-                                if (glass.blur.value > 0f) blur(glass.blur.toPx())
-                                if (glass.lensAmount.value > 0f) lens(
-                                    glass.lensHeight.toPx() * progress,
-                                    glass.lensAmount.toPx() * progress
-                                )
-                            },
-                            highlight = {
-                                val progress = dampedDragAnimation.pressProgress
-                                Highlight.Default.copy(alpha = progress)
-                            },
-                            shadow = { null },
-                            onDrawSurface = { drawRect(containerColor) }
-                        )
-                        .then(interactiveHighlight.modifier)
-                        .height(56f.dp)
-                        .fillMaxWidth()
                         .padding(horizontal = 4f.dp)
-                        .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
-                    verticalAlignment = Alignment.CenterVertically,
-                    content = content
+                        .graphicsLayer {
+                            translationX = indicatorX(size.width, dampedDragAnimation.value, tabWidth, isLtr)
+                            scaleX = dampedDragAnimation.scaleX
+                            scaleY = dampedDragAnimation.scaleY
+                        }
+                        .background(indicatorColor, TabCapsuleShape)
+                        .height(56f.dp)
+                        .fillMaxWidth(1f / tabsCount)
                 )
             }
 
-            Box(
-                Modifier
-                    .padding(horizontal = 4f.dp)
-                    .graphicsLayer {
-                        translationX =
-                            if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
-                            else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
+            // Two copies of the tabs cross-fade under the pill as it moves: plain and accent-tinted.
+            CompositionLocalProvider(
+                LocalLiquidBottomTabAlpha provides { tabIndex: Int ->
+                    if (targetIndex < 0) 1f
+                    else (abs(dampedDragAnimation.value - tabIndex.toFloat()) / 0.5f).fastCoerceIn(0f, 1f)
+                }
+            ) {
+                TabRow(Modifier, content)
+            }
+
+            if (targetIndex in 0 until tabsCount) {
+                CompositionLocalProvider(
+                    LocalLiquidBottomTabAlpha provides { tabIndex: Int ->
+                        1f - (abs(dampedDragAnimation.value - tabIndex.toFloat()) / 0.5f).fastCoerceIn(0f, 1f)
                     }
-                    .then(interactiveHighlight.gestureModifier)
-                    .onGloballyPositioned { indicatorCoords = it }
-                    .then(dampedDragAnimation.modifier)
-                    .drawBackdrop(
-                        backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
-                        shape = { Capsule() },
-                        effects = {
-                            val progress = dampedDragAnimation.pressProgress
-                            lens(
-                                10f.dp.toPx() * progress,
-                                14f.dp.toPx() * progress,
-                                chromaticAberration = glass.chromatic
-                            )
-                        },
-                        highlight = {
-                            val progress = dampedDragAnimation.pressProgress
-                            Highlight.Default.copy(alpha = progress)
-                        },
-                        shadow = { null },
-                        innerShadow = { null },
-                        layerBlock = {
-                            scaleX = dampedDragAnimation.scaleX
-                            scaleY = dampedDragAnimation.scaleY
-                            val velocity = dampedDragAnimation.velocity / 10f
-                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                        },
-                        onDrawSurface = {
-                            val progress = dampedDragAnimation.pressProgress
-                            drawRect(
-                                if (MobileTheme.isDark) Color.White.copy(0.1f) else Color.Black.copy(0.1f),
-                                alpha = 1f - progress
-                            )
-                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                        }
+                ) {
+                    TabRow(
+                        Modifier
+                            .clearAndSetSemantics {}
+                            .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
+                        content
                     )
-                    .height(56f.dp)
-                    .fillMaxWidth(1f / tabsCount)
-            )
+                }
+
+                // Drag handle on top of the pill
+                Box(
+                    Modifier
+                        .padding(horizontal = 4f.dp)
+                        .graphicsLayer {
+                            translationX = indicatorX(size.width, dampedDragAnimation.value, tabWidth, isLtr)
+                        }
+                        .onGloballyPositioned { indicatorCoords = it }
+                        .then(dampedDragAnimation.modifier)
+                        .height(56f.dp)
+                        .fillMaxWidth(1f / tabsCount)
+                )
+            }
         }
     }
+}
+
+private fun indicatorX(width: Float, value: Float, tabWidth: Float, isLtr: Boolean): Float =
+    if (isLtr) value * tabWidth else width - (value + 1f) * tabWidth
+
+@Composable
+private fun TabRow(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier
+            .height(64f.dp)
+            .fillMaxWidth()
+            .padding(4f.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
 }
 
 /**
@@ -361,14 +277,9 @@ fun LiquidBottomBar(
     selectedTab: MobileNavTab,
     onTabSelected: (MobileNavTab) -> Unit,
     modifier: Modifier = Modifier,
-    backdrop: Backdrop? = null,
-    accentColor: Color = MobileTheme.accent,
-    inactiveColor: Color = MobileTheme.textSecondary
+    accentColor: Color = MobileTheme.accent
 ) {
-    val nonNullBackdrop = backdrop ?: rememberLayerBackdrop()
     val selectedIndex = tabs.indexOf(selectedTab)
-    // Tab icons/labels adapt to the luminance of the content behind the glass.
-    val adaptive = rememberAdaptiveLuminance()
 
     LiquidBottomTabs(
         selectedTabIndex = { selectedIndex },
@@ -377,12 +288,9 @@ fun LiquidBottomBar(
                 onTabSelected(tabs[index])
             }
         },
-        backdrop = nonNullBackdrop,
         tabsCount = tabs.size,
         modifier = modifier.fillMaxWidth(),
-        accentColor = accentColor,
-        containerColor = MobileTheme.panel.copy(LocalGlassConfig.current.surfaceAlpha),
-        luminanceLayer = adaptive.layer
+        accentColor = accentColor
     ) {
         tabs.forEachIndexed { index, tab ->
             LiquidBottomTab(
@@ -396,12 +304,12 @@ fun LiquidBottomBar(
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.title,
-                    tint = adaptive.contentColor,
+                    tint = MobileTheme.text,
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
                     text = tab.title,
-                    color = adaptive.contentColor,
+                    color = MobileTheme.text,
                     fontSize = 11.sp
                 )
             }

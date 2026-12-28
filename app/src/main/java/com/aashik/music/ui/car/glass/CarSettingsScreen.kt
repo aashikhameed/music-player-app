@@ -71,25 +71,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aashik.music.ui.designsystem.Text
 import com.aashik.music.ui.mobile.glass.AppThemeMode
-import com.aashik.music.ui.mobile.glass.LiquidGlassConfig
-import com.aashik.music.ui.mobile.glass.LocalGlassConfig
 import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.ui.mobile.screens.MobileAboutSettingsCard
 import com.aashik.music.ui.mobile.screens.MobileHeadunitSettingsCard
 import com.aashik.music.ui.mobile.screens.MobileLibraryStorageSettingsCard
 import com.aashik.music.ui.mobile.screens.MobilePlaybackSettingsCard
 import com.aashik.music.viewmodel.MusicViewModel
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-
-/** Flat cards on the headunit: no blur / lens on the settings surfaces (AGENTS.md §7). */
-private val CarFlatCardGlass = LiquidGlassConfig(
-    blurRadius = 0.dp,
-    refractionHeight = 0.dp,
-    refractionAmount = 0.dp,
-    chromaticAberration = false,
-    surfaceAlpha = 1f
-)
 
 private enum class CarSettingsSection(val label: String, val icon: ImageVector) {
     APPEARANCE("Appearance", Icons.Rounded.Palette),
@@ -107,13 +94,12 @@ private enum class CarSettingsSection(val label: String, val icon: ImageVector) 
 @Composable
 internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
     var section by rememberSaveable { mutableStateOf(CarSettingsSection.APPEARANCE) }
-    val backdrop = rememberLayerBackdrop()
     // D-pad / TV remote: start on the open section in the section list, so Up/Down picks a
     // section and Right (Left when mirrored) moves into its controls.
     val sectionFocus = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize().dpadFocusScope(sectionFocus)) {
-        Box(Modifier.fillMaxSize().layerBackdrop(backdrop).background(MobileTheme.background))
+        Box(Modifier.fillMaxSize().background(MobileTheme.background))
         val driveSide by viewModel.driveSide.collectAsState()
         // Narrow headunits (1280×720 at density 280 ≈ 731 dp): icon rail, smaller type and touch targets.
         // Read from the configuration, not layout constraints: a density change keeps the same pixel
@@ -176,7 +162,7 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
             }
 
             // ── Detail ──
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, LocalGlassConfig provides CarFlatCardGlass) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 AnimatedContent(
                     targetState = section,
                     transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(120)) },
@@ -199,19 +185,19 @@ internal fun CarSettingsScreen(viewModel: MusicViewModel, onClose: () -> Unit) {
                                 item { AlbumArtCard(viewModel) }
                                 item { AntDensityCard(viewModel) }
                             }
-                            CarSettingsSection.PLAYBACK -> item { CarScaledText { MobilePlaybackSettingsCard(viewModel, backdrop) } }
+                            CarSettingsSection.PLAYBACK -> item { CarScaledText { MobilePlaybackSettingsCard(viewModel) } }
                             CarSettingsSection.HEADUNIT -> {
                                 item { OrientationCard(viewModel) }
                                 item { DriveSideCard(viewModel) }
-                                item { CarScaledText { MobileHeadunitSettingsCard(viewModel, backdrop, showDriveSide = false) } }
+                                item { CarScaledText { MobileHeadunitSettingsCard(viewModel, showDriveSide = false) } }
                             }
                             CarSettingsSection.LIBRARY -> {
                                 item { LibraryCard(viewModel) }
-                                item { CarScaledText { MobileLibraryStorageSettingsCard(viewModel, backdrop) } }
+                                item { CarScaledText { MobileLibraryStorageSettingsCard(viewModel) } }
                             }
                             CarSettingsSection.AUDIO -> item { AudioCard(viewModel) }
                             CarSettingsSection.ABOUT -> {
-                                item { CarScaledText { MobileAboutSettingsCard(viewModel, backdrop) } }
+                                item { CarScaledText { MobileAboutSettingsCard(viewModel) } }
                                 item { SystemCard() }
                             }
                         }
@@ -477,11 +463,6 @@ private fun AlbumArtCard(viewModel: MusicViewModel) {
 @Composable
 private fun AppearanceCard(viewModel: MusicViewModel) {
     val themeMode by viewModel.themeMode.collectAsState()
-    val glassBlur by viewModel.glassBlurRadius.collectAsState()
-    val glassHeight by viewModel.glassRefractionHeight.collectAsState()
-    val glassAmount by viewModel.glassRefractionAmount.collectAsState()
-    val glassChromatic by viewModel.glassChromaticAberration.collectAsState()
-    val glassAlpha by viewModel.glassSurfaceAlpha.collectAsState()
 
     CarCard("THEME") {
         Label(
@@ -501,34 +482,6 @@ private fun AppearanceCard(viewModel: MusicViewModel) {
                 Triple(AppThemeMode.AUTO, Icons.Rounded.Schedule, "Auto")
             ).forEach { (mode, icon, label) ->
                 ChoiceChip(label, themeMode == mode, Modifier.weight(1f), icon) { viewModel.setAppThemeMode(mode) }
-            }
-        }
-    }
-    Spacer(Modifier.height(if (LocalSettingsCompact.current) 12.dp else 16.dp))
-    // Glass Style presets: on the headunit they style the Now Playing seek slider (the only lens element).
-    data class GlassPreset(val name: String, val blur: Float, val height: Float, val amount: Float, val chromatic: Boolean, val alpha: Float)
-    val presets = remember {
-        listOf(
-            GlassPreset("Default", 8f, 24f, 24f, true, 0.4f),
-            GlassPreset("Frosted", 24f, 6f, 10f, false, 0.75f),
-            GlassPreset("Crystal", 4f, 28f, 40f, true, 0.35f),
-            GlassPreset("Minimal", 0f, 0f, 0f, false, 0.85f)
-        )
-    }
-    val active = presets.firstOrNull {
-        it.blur == glassBlur && it.height == glassHeight && it.amount == glassAmount &&
-            it.chromatic == glassChromatic && kotlin.math.abs(it.alpha - glassAlpha) < 0.01f
-    }
-    CarCard("LIQUID GLASS") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("Glass style", (active?.let { "${it.name} glass" } ?: "Custom glass") + " • used by the seek slider", Modifier.weight(1f))
-            CarTextPillButton("Reset", accent = false, compact = LocalSettingsCompact.current) { viewModel.resetGlassSettings() }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            presets.forEach { p ->
-                ChoiceChip(p.name, p == active, Modifier.weight(1f)) {
-                    viewModel.setGlassPreset(p.blur, p.height, p.amount, p.chromatic, p.alpha)
-                }
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.aashik.music.ui.mobile.glass
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,21 +19,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aashik.music.ui.designsystem.Icon
 import com.aashik.music.ui.designsystem.Text
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.shapes.Capsule
 
 data class ToolbarAction(val icon: ImageVector, val contentDescription: String, val onClick: () -> Unit)
+
+private val ActionCapsuleShape = Capsule()
 
 /** Height of the toolbar row below the status bar; screens pad their content by this + the status bar. */
 val MobileToolbarHeight = 60.dp
 
 /**
- * Floating glass toolbar for detail screens (designScreen/mobile/Playlist.png, Album.png):
- * a round glass back button on the left, a glass capsule of actions on the right, and the
+ * Floating toolbar for detail screens (designScreen/mobile/Playlist.png, Album.png):
+ * a round back button on the left, a capsule of actions on the right, and the
  * screen title fading in once the header has scrolled away. Sits inside the status-bar safe area.
  */
 @Composable
@@ -40,7 +38,6 @@ fun MobileGlassToolbar(
     title: String,
     titleVisibility: () -> Float,
     onBack: () -> Unit,
-    backdrop: Backdrop,
     modifier: Modifier = Modifier,
     actions: List<ToolbarAction> = emptyList()
 ) {
@@ -55,7 +52,6 @@ fun MobileGlassToolbar(
         GlassCircleButton(
             icon = Icons.AutoMirrored.Rounded.ArrowBack,
             contentDescription = "Back",
-            backdrop = backdrop,
             onClick = onBack,
             size = 44.dp
         )
@@ -75,7 +71,7 @@ fun MobileGlassToolbar(
         )
 
         if (actions.isNotEmpty()) {
-            GlassActionCapsule(actions = actions, backdrop = backdrop)
+            GlassActionCapsule(actions = actions)
         } else {
             Spacer(Modifier.size(44.dp))
         }
@@ -83,28 +79,11 @@ fun MobileGlassToolbar(
 }
 
 @Composable
-private fun GlassActionCapsule(actions: List<ToolbarAction>, backdrop: Backdrop) {
-    val adaptive = rememberAdaptiveLuminance()
-    val glass = floatingGlass(elementHeight = 44.dp)
+private fun GlassActionCapsule(actions: List<ToolbarAction>) {
     Row(
         modifier = Modifier
             .height(44.dp)
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { Capsule() },
-                effects = {
-                    vibrancy()
-                    if (glass.blur.value > 0f) blur(glass.blur.toPx())
-                    if (glass.lensAmount.value > 0f) lens(glass.lensHeight.toPx(), glass.lensAmount.toPx())
-                },
-                shadow = { null },
-                innerShadow = { null },
-                onDrawBackdrop = { drawBackdrop ->
-                    drawBackdrop()
-                    adaptive.layer.record { drawBackdrop() }
-                },
-                onDrawSurface = { drawRect(MobileTheme.panel.copy(alpha = glass.surfaceAlpha)) }
-            )
+            .background(MobileTheme.floating, ActionCapsuleShape)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -119,7 +98,7 @@ private fun GlassActionCapsule(actions: List<ToolbarAction>, backdrop: Backdrop)
                 Icon(
                     imageVector = action.icon,
                     contentDescription = action.contentDescription,
-                    tint = adaptive.contentColor,
+                    tint = MobileTheme.text,
                     modifier = Modifier.size(22.dp)
                 )
             }

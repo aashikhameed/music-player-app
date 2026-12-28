@@ -237,11 +237,11 @@ bash .agents/skills/automotive-performance-verifier/scripts/verify_release.sh
 
 ## 🖥️ macOS App
 
-A native desktop companion, built with Compose Multiplatform. It follows the headunit's liquid-glass design (the same Kyant `backdrop` glass), and the radio screen and radio behaviour match the car app.
+A native desktop companion, built with Compose Multiplatform. It follows the headunit's solid, flat design, and the radio screen and radio behaviour match the car app.
 
 **Highlights**
-- Music-style layout: glass sidebar, song table with artwork, Search, Home, Radio & Genres, Artists, Albums, Playlists, Queue, Lyrics, 10-band Equalizer.
-- Liquid-glass mini player (transport, radio, download, lyrics, queue, volume) with a glass seek slider.
+- Music-style layout: sidebar, song table with artwork, Search, Home, Radio & Genres, Artists, Albums, Playlists, Queue, Lyrics, 10-band Equalizer.
+- Floating mini player (transport, radio, download, lyrics, queue, volume) with a seek slider.
 - Music videos: the video button in the player bar shows the current song's video in the window (needs Xcode command line tools to build; the equalizer does not apply to video sound).
 - Themes: Light, Dark, and **Album Art** (background colour picked from the playing artwork).
 - Online search, radio and downloads with automatic artwork and metadata tagging; downloads are saved directly to your music folder.
@@ -252,7 +252,7 @@ A native desktop companion, built with Compose Multiplatform. It follows the hea
 ```bash
 ./gradlew :desktop:run                       # launch the app
 ./gradlew :desktop:packageDmg                # build the installer -> desktop/build/compose/binaries/main/dmg/Music-1.1.0.dmg
-./gradlew :desktop:snapshot -Pmode=library   # render a screen to /tmp/desktop.png without a display (modes: library, home, search, radio, settings, eq, glass ...)
+./gradlew :desktop:snapshot -Pmode=library   # render a screen to /tmp/desktop.png without a display (modes: library, home, search, radio, settings, eq ...)
 ```
 
 The DMG is not signed or notarized: on first launch right-click the app and choose **Open** (or run `xattr -dr com.apple.quarantine /Applications/Music.app`). The installer targets the chip type of the Mac that built it.
@@ -336,7 +336,7 @@ The following open-source projects and client architectures were studied as tech
 
 - **[BitChord](https://github.com/kushagrasinghx/BitChord)**: Studied as a technical reference for client-side queue orchestration, multi-tiered queue deduplication, and media shelf hierarchy patterns.
 - **[NewPipe](https://github.com/TeamNewPipe/NewPipe)**: Studied as an architectural reference for client-side media player lifecycles, background service state management, and video player state machines.
-- **[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)**: Canonical implementation reference for liquid glass backdrop sampling, optical lens refraction, and interactive damped drag gestures. Local reference codebase: `/Users/aashikhameed/Documents/aashik/projects/AndroidLiquidGlass/app/src/commonMain/kotlin/com/kyant/backdrop/catalog`.
+- **[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)**: Origin of the damped drag gestures and spring physics used by the sliders, switches and tab bar.
 - **Community Media Schemas**: Analyzed for generic data models across track metadata, artist credits, album groupings, and bitrate categorization.
 
 > [!NOTE]
@@ -368,7 +368,7 @@ This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**
 
 ### 🏛️ Open Source Attributions
 - **[BitChord](https://github.com/kushagrasinghx/BitChord)** (Licensed under GPLv3): Core technical inspiration and logic for client-side queue orchestration, multi-tiered deduplication, and media shelf hierarchy patterns.
-- **[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)**: Optical backdrop sampling, lens refraction, and damped spring physics.
+- **[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)**: Damped drag gestures and spring physics.
 - **[NewPipe](https://github.com/TeamNewPipe/NewPipe)**: Architectural reference for client media service state machines.
 
 ---

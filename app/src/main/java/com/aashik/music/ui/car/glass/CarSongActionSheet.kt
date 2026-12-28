@@ -146,7 +146,7 @@ private fun SheetContent(
             Column(
                 Modifier
                     .width(600.dp)
-                    .carGlass(24.dp, CarSheetShape)
+                    .background(MobileTheme.panel, CarSheetShape)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(20.dp)
             ) {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
-import com.kyant.backdrop.backdrops.layerBackdrop
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -54,7 +53,7 @@ internal class DeskPreview(
 
 private val BarInset = 100.dp
 
-/** macOS app root: macOS Music layout (sidebar, table, lyrics panel) with a frosted floating player bar. */
+/** macOS app root: macOS Music layout (sidebar, table, lyrics panel) with a floating player bar. */
 @Composable
 internal fun DeskApp(preview: DeskPreview? = null) {
     val scope = rememberCoroutineScope()
@@ -273,13 +272,11 @@ internal fun DeskApp(preview: DeskPreview? = null) {
         }
     }
 
-    val pageBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-    val wallpaperBackdrop = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-    CompositionLocalProvider(LocalDesk provides palette, LocalDeskBackdrop provides pageBackdrop, LocalDeskWallpaper provides wallpaperBackdrop) {
+    CompositionLocalProvider(LocalDesk provides palette) {
         Box(Modifier.fillMaxSize()) {
-            // Recorded page: wallpaper (recorded on its own for on-page glass) + sidebar, content and side panel.
-            Box(Modifier.fillMaxSize().layerBackdrop(pageBackdrop)) {
-                Box(Modifier.fillMaxSize().layerBackdrop(wallpaperBackdrop)) { DeskWallpaper() }
+            // Page: wallpaper + sidebar, content and side panel.
+            Box(Modifier.fillMaxSize()) {
+                DeskWallpaper()
                 Row(Modifier.fillMaxSize()) {
                     DeskSidebar(dest, userName, { dest = it; group = null; filter = "" }, Modifier.width(220.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { mainContent() }
@@ -295,7 +292,7 @@ internal fun DeskApp(preview: DeskPreview? = null) {
                     }
                 }
             }
-            // Floating glass over the content column: mini player + search suggestions.
+            // Floating over the content column: mini player + search suggestions.
             CompositionLocalProvider(LocalDesk provides if (videoOpen) palette.onVideo() else palette) {
                 DeskFloatingLayer(
                     song = current, isPlaying = isPlaying, shuffle = shuffle, repeat = repeat,

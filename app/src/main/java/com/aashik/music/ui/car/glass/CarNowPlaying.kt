@@ -142,9 +142,6 @@ import com.aashik.music.ui.mobile.glass.LiquidSlider
 import com.aashik.music.ui.mobile.glass.MobilePalettes
 import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.viewmodel.MusicViewModel
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -206,8 +203,6 @@ internal fun CarNowPlaying(
         if (controlsVisible) lastInteraction = System.currentTimeMillis()
     }
 
-    val backdrop = rememberLayerBackdrop()
-
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -226,11 +221,10 @@ internal fun CarNowPlaying(
                 )
             }
     ) {
-        // Background (recorded for the seek slider's lens)
+        // Background
         Box(
             Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
                 .background(if (isVideoActive) Color.Black else MobileTheme.background)
         ) {
             if (!isVideoActive) ArtworkWash(viewModel, albumArt)
@@ -260,7 +254,7 @@ internal fun CarNowPlaying(
                     CompositionLocalProvider(LocalCarPalette provides if (MobileTheme.isDark) null else MobilePalettes.Dark) {
                         VideoTopBar(viewModel = viewModel, song = song, onClose = onClose, onSongActions = onSongActions)
                         Spacer(Modifier.weight(1f))
-                        VideoControlDeck(viewModel = viewModel, song = song, backdrop = backdrop)
+                        VideoControlDeck(viewModel = viewModel, song = song)
                     }
                     Spacer(Modifier.height(24.dp))
                 } else {
@@ -272,7 +266,6 @@ internal fun CarNowPlaying(
                         pane = pane,
                         onTogglePane = togglePane,
                         onClose = onClose,
-                        backdrop = backdrop,
                         onSongActions = onSongActions,
                         modifier = Modifier.weight(1f).fillMaxWidth().padding(bottom = 16.dp)
                     )
@@ -307,7 +300,6 @@ private fun NowPlayingBody(
     pane: CarPane,
     onTogglePane: (CarPane) -> Unit,
     onClose: () -> Unit,
-    backdrop: Backdrop,
     onSongActions: (Song) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1115,11 +1107,11 @@ private fun DownloadButton(
 // ─── Seek + transport ────────────────────────────────────────────────────────
 
 /**
- * Leaf: liquid glass seek slider (backdrop lens, AGENTS.md §7) with elapsed / format / remaining.
+ * Leaf: flat seek slider with elapsed / format / remaining.
  * Position is read here so the rest of the screen doesn't recompose on ticks.
  */
 @Composable
-private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdrop) {
+private fun SeekSlider(viewModel: MusicViewModel, song: Song?) {
     val palette = carPalette
     val positionMs by viewModel.positionFlow.collectAsState()
     val durationMs by viewModel.durationFlow.collectAsState()
@@ -1142,7 +1134,6 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
             onValueChange = { v -> if (durationMs > 0) { scrub = v; scrubToken++ } },
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
-            backdrop = backdrop,
             modifier = Modifier.fillMaxWidth().height(28.dp),
             thumbOnlyWhileSeeking = true,
             accentColor = palette.text,
@@ -1319,13 +1310,13 @@ private fun VideoTopBar(viewModel: MusicViewModel, song: Song?, onClose: () -> U
 
 /** Video mode, bottom: the seek line, then the transport with play mode and radio at the screen edges. */
 @Composable
-private fun VideoControlDeck(viewModel: MusicViewModel, song: Song?, backdrop: Backdrop) {
+private fun VideoControlDeck(viewModel: MusicViewModel, song: Song?) {
     val palette = carPalette
     val isPlaying by viewModel.isPlaying.collectAsState()
     val mode by viewModel.playbackMode.collectAsState()
     val (modeIcon, modeLabel, modeActive) = modeLook(mode)
     Column(Modifier.fillMaxWidth()) {
-        SeekSlider(viewModel, song, backdrop)
+        SeekSlider(viewModel, song)
         Spacer(Modifier.height(8.dp))
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             CarIconButton(

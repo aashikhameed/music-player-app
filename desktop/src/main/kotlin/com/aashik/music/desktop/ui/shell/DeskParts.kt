@@ -73,8 +73,7 @@ internal fun DeskIconButton(
     active: Boolean = false,
     enabled: Boolean = true,
     loading: Boolean = false,
-    glass: Boolean = false,
-    floating: Boolean = false
+    solid: Boolean = false
 ) {
     val c = Desk.c
     val interaction = remember { MutableInteractionSource() }
@@ -94,8 +93,8 @@ internal fun DeskIconButton(
         modifier = modifier
             .size(size)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.4f }
-            .then(if (glass) Modifier.deskLiquid(size / 2, floating = floating) else Modifier)
-            .background(if (glass && !active) Color.Transparent else fill, DeskCircle)
+            .then(if (solid) Modifier.deskFill(size / 2) else Modifier)
+            .background(fill, DeskCircle)
             .hoverable(interaction)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -106,13 +105,12 @@ internal fun DeskIconButton(
 }
 
 @Composable
-internal fun DeskPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, accent: Boolean = true, glass: Boolean = true) {
+internal fun DeskPillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, accent: Boolean = true, solid: Boolean = true) {
     val c = Desk.c
     Row(
         modifier = modifier
             .height(48.dp)
-            .then(if (glass) Modifier.deskLiquid(24.dp) else Modifier)
-            .background(if (accent) c.accent.copy(alpha = if (glass) 0.85f else 1f) else if (glass) Color.Transparent else c.idleFill, DeskPill)
+            .then(if (accent) Modifier.background(c.accent, DeskPill) else if (solid) Modifier.deskFill(24.dp) else Modifier.background(c.idleFill, DeskPill))
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -123,24 +121,21 @@ internal fun DeskPillButton(text: String, onClick: () -> Unit, modifier: Modifie
 }
 
 /**
- * Kyant liquid glass slider (squash-and-stretch glass thumb with lens), shared with the Android app.
+ * Flat seek/volume slider, same as the Android one.
  * [progress] is read from a lambda so only this leaf recomposes on playback ticks.
  */
 @Composable
-internal fun DeskSeekSlider(progress: () -> Float, onSeek: (Float) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false, overPage: Boolean = false) {
+internal fun DeskSeekSlider(progress: () -> Float, onSeek: (Float) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val c = Desk.c
     var scrub by remember { mutableStateOf<Float?>(null) }
-    // Over the page (player bar) the thumb refracts the page; inside the page it must not sample the layer it is in.
-    val own = com.kyant.backdrop.backdrops.rememberLayerBackdrop()
-    val backdrop = if (overPage) LocalDeskBackdrop.current ?: own else own
     com.aashik.music.desktop.ui.glass.LiquidSlider(
         value = { scrub ?: progress() },
         onValueChange = { scrub = it },
         valueRange = 0f..1f,
         visibilityThreshold = 0.001f,
-        backdrop = backdrop,
         modifier = modifier,
         accentColor = c.accent,
+        thumbColor = if (c == DeskLight) c.accent else Color.White, // white would vanish on the light page
         trackColorOverride = c.text.copy(alpha = 0.14f),
         trackHeight = if (compact) 4.dp else 8.dp,
         thumbWidth = if (compact) 28.dp else 40.dp,

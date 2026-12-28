@@ -123,9 +123,9 @@ private fun Card(title: String, subtitle: String?, content: @Composable () -> Un
 }
 
 @Composable
-private fun Chip(label: String, selected: Boolean, glass: Boolean = true, onClick: (Unit) -> Unit) {
+private fun Chip(label: String, selected: Boolean, solid: Boolean = true, onClick: (Unit) -> Unit) {
     val c = Desk.c
-    Box(Modifier.height(48.dp).then(if (glass) Modifier.deskLiquid(24.dp) else Modifier).background(if (selected) c.accent else if (glass) Color.Transparent else c.idleFill, DeskPill).clickable { onClick(Unit) }.padding(horizontal = 22.dp), Alignment.Center) {
+    Box(Modifier.height(48.dp).then(if (selected) Modifier.background(c.accent, DeskPill) else if (solid) Modifier.deskFill(24.dp) else Modifier.background(c.idleFill, DeskPill)).clickable { onClick(Unit) }.padding(horizontal = 22.dp), Alignment.Center) {
         Text(label, color = if (selected) c.onAccent else c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
@@ -167,7 +167,7 @@ internal fun DeskEqualizer(modifier: Modifier = Modifier) {
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Presets.keys.forEach { name ->
-                Chip(name, name == preset, glass = true) { _ ->
+                Chip(name, name == preset, solid = true) { _ ->
                     preset = name
                     val v = Presets.getValue(name)
                     v.forEachIndexed { i, g -> gains[i] = g }

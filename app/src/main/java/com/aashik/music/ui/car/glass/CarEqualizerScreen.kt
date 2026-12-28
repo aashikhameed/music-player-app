@@ -67,14 +67,8 @@ import com.aashik.music.model.EqualizerPresetRegistry
 import com.aashik.music.ui.designsystem.Text
 import com.aashik.music.ui.mobile.glass.GlassCircleButton
 import com.aashik.music.ui.mobile.glass.LiquidToggle
-import com.aashik.music.ui.mobile.glass.LocalBackdrop
 import com.aashik.music.ui.mobile.glass.MobileTheme
-import com.aashik.music.ui.mobile.glass.floatingGlass
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.shapes.RoundedRectangle
+import com.aashik.music.ui.mobile.glass.raised
 import androidx.compose.runtime.compositionLocalOf
 import com.aashik.music.viewmodel.MusicViewModel
 import kotlin.math.roundToInt
@@ -84,10 +78,9 @@ private val HpfLabels = listOf("Full range", "60 Hz cut", "80 Hz cut")
 private val SurroundLabels = listOf("Stereo", "Studio cabin", "Wide soundstage")
 private val TimeAlignmentLabels = listOf("Centre", "Driver (RHD)", "Driver (LHD)")
 private val BassLabels = listOf("Off", "Mild punch", "Deep sub-bass")
-private val EqGlassCardShape = RoundedRectangle(16f.dp)
 
-/** True only for the portrait mobile Equalizer, which renders cards/toggle/back as backdrop glass. */
-private val LocalEqGlass = compositionLocalOf { false }
+/** True only for the portrait phone Equalizer: phone back button and switch, larger lift on the cards, no mirroring. */
+private val LocalEqPhone = compositionLocalOf { false }
 
 private const val GainMin = -12f
 private const val GainMax = 12f
@@ -98,15 +91,15 @@ private const val GainMax = 12f
  * virtual cabin soundstage, time alignment and bass normaliser. Flat themed surfaces.
  */
 @Composable
-internal fun CarEqualizerScreen(viewModel: MusicViewModel, onClose: () -> Unit, glass: Boolean = false) {
-    CompositionLocalProvider(LocalEqGlass provides (glass && LocalBackdrop.current != null)) {
+internal fun CarEqualizerScreen(viewModel: MusicViewModel, onClose: () -> Unit, phone: Boolean = false) {
+    CompositionLocalProvider(LocalEqPhone provides phone) {
         CarEqualizerContent(viewModel, onClose)
     }
 }
 
 @Composable
 private fun CarEqualizerContent(viewModel: MusicViewModel, onClose: () -> Unit) {
-    val glassBackdrop = if (LocalEqGlass.current) LocalBackdrop.current else null
+    val isPhone = LocalEqPhone.current
     val isEnabled by viewModel.isEqualizerEnabled.collectAsState()
     val activePreset by viewModel.equalizerPreset.collectAsState()
     val bandGains by viewModel.equalizerBands.collectAsState()
@@ -123,12 +116,12 @@ private fun CarEqualizerContent(viewModel: MusicViewModel, onClose: () -> Unit) 
         // Back + title on the driver's side: the header row is laid out RTL for a right-hand drive
         // (children reversed), with the arrow kept pointing left.
         CompositionLocalProvider(
-            LocalLayoutDirection provides if (driveSide == DriveSide.RIGHT && glassBackdrop == null) LayoutDirection.Rtl else LayoutDirection.Ltr
+            LocalLayoutDirection provides if (driveSide == DriveSide.RIGHT && !isPhone) LayoutDirection.Rtl else LayoutDirection.Ltr
         ) {
         Row(Modifier.fillMaxWidth().height(88.dp), verticalAlignment = Alignment.CenterVertically) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                if (glassBackdrop != null) {
-                    GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", backdrop = glassBackdrop, onClick = onClose, modifier = Modifier.focusRequester(backFocus))
+                if (isPhone) {
+                    GlassCircleButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onClose, modifier = Modifier.focusRequester(backFocus))
                 } else {
                     CarIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onClick = onClose, modifier = Modifier.focusRequester(backFocus), filled = true, glyph = 26.dp)
                 }
@@ -140,8 +133,8 @@ private fun CarEqualizerContent(viewModel: MusicViewModel, onClose: () -> Unit) 
             }
             Text(if (isEnabled) "Active" else "Bypassed", color = if (isEnabled) MobileTheme.accent else MobileTheme.textSecondary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.width(14.dp))
-            if (glassBackdrop != null) {
-                LiquidToggle(selected = { isEnabled }, onSelect = { viewModel.setEqualizerEnabled(it) }, backdrop = glassBackdrop)
+            if (isPhone) {
+                LiquidToggle(selected = { isEnabled }, onSelect = { viewModel.setEqualizerEnabled(it) })
             } else {
                 CarSwitch(checked = isEnabled, onCheckedChange = { viewModel.setEqualizerEnabled(it) })
             }
@@ -222,29 +215,10 @@ private fun CarEqualizerContent(viewModel: MusicViewModel, onClose: () -> Unit) 
 
 @Composable
 private fun EqCard(title: String, modifier: Modifier = Modifier, trailing: String? = null, content: @Composable ColumnScope.() -> Unit) {
-    val backdrop = if (LocalEqGlass.current) LocalBackdrop.current else null
-    val glass = floatingGlass(elementHeight = 120.dp)
-    val surface = MobileTheme.panel.copy(alpha = glass.surfaceAlpha)
-    val surfaceModifier = if (backdrop != null) {
-        Modifier.drawBackdrop(
-            backdrop = backdrop,
-            shape = { EqGlassCardShape },
-            effects = {
-                vibrancy()
-                if (glass.blur.value > 0f) blur(glass.blur.toPx())
-                if (glass.lensAmount.value > 0f) lens(glass.lensHeight.toPx(), glass.lensAmount.toPx())
-            },
-            shadow = { null },
-            innerShadow = { null },
-            onDrawSurface = { drawRect(surface) }
-        )
-    } else {
-        Modifier.clip(CarCardShape).background(MobileTheme.panel.copy(alpha = 0.92f))
-    }
     Column(
         modifier
             .fillMaxWidth()
-            .then(surfaceModifier)
+            .background(if (LocalEqPhone.current) MobileTheme.raised else MobileTheme.panel, CarCardShape)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {

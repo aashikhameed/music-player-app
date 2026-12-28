@@ -133,7 +133,6 @@ dependencies {
     // AndroidX Graphics Path (16 KB page-aligned)
     implementation("androidx.graphics:graphics-path:1.1.0")
 
-    implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")
     implementation("com.composables:icons-lucide:1.1.0")
     // Permissions

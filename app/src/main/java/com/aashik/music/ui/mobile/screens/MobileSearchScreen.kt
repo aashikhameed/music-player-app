@@ -34,7 +34,7 @@ private val ResultArtShape = RoundedCornerShape(6.dp)
 
 /**
  * 1:1 Mobile Search Screen matching designScreen/mobile/Search.png.
- * Features Large Title 'Search', Liquid Glass Capsule Search Bar,
+ * Features Large Title 'Search', Capsule Search Bar,
  * Segmented scope pill ('All' / 'Library'),
  * Recently Searched history tokens with 'Clear' action,
  * and 2-Column vibrant browse categories grid.
@@ -129,7 +129,7 @@ fun MobileSearchScreen(
             )
         }
 
-        // ─── LIQUID GLASS CAPSULE SEARCH BAR ───────────────────────────────────
+        // ─── CAPSULE SEARCH BAR ───────────────────────────────────
         item {
             MobileGlassSearchBar(
                 query = fieldText,

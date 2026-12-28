@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -75,15 +76,7 @@ import com.aashik.music.ui.designsystem.CircularProgressIndicator
 import com.aashik.music.ui.designsystem.Icon
 import com.aashik.music.ui.designsystem.Text
 import com.aashik.music.viewmodel.MusicViewModel
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur as glassBlur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.shapes.Capsule
 import com.aashik.music.service.DownloadStatus
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,9 +85,6 @@ private val HandleShape = RoundedCornerShape(2.5.dp)
 private val PillShape = RoundedCornerShape(50)
 private val DraggedSheetShape = RoundedCornerShape(24.dp)
 private val FlatSheetShape = RoundedCornerShape(0.dp)
-
-/** Backdrop recorded from the sheet's own artwork background; every glass control here refracts it. */
-private val LocalNpBackdrop = compositionLocalOf<Backdrop?> { null }
 
 /** Which content fills the area above the controls (designScreen/mobile/Now Playing.png). */
 private enum class NowPlayingPane { PLAYER, LYRICS, QUEUE }
@@ -202,7 +192,7 @@ fun MobileGlassNowPlaying(
     val bottom by animateColorAsState(target.bottom, tween(450), label = "npBottom")
     // Text and icons adapt to what is actually behind them: the sheet background (tinted gradient
     // plus blurred cover) is sampled and the content flips between dark and white.
-    val adaptive = rememberAdaptiveLuminance(blendGlassSurface = false, startDark = themeMode == AppThemeMode.LIGHT)
+    val adaptive = rememberAdaptiveLuminance(startDark = themeMode == AppThemeMode.LIGHT)
     val content = adaptive.contentColor
     val contentIsLight = content.luminance() > 0.5f
     val c = target.copy(
@@ -226,10 +216,8 @@ fun MobileGlassNowPlaying(
         onDragStopped = { velocity -> onDragEnd(velocity) }
     )
 
-    val sheetBackdrop = rememberLayerBackdrop()
     val statusTop = WindowInsets.statusBars.getTop(LocalDensity.current)
 
-    CompositionLocalProvider(LocalNpBackdrop provides sheetBackdrop) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -239,12 +227,10 @@ fun MobileGlassNowPlaying(
                 onClick = {}
             )
     ) {
-        // Background: artwork tint with a softly blurred copy of the cover (API 31+), recorded
-        // so the liquid slider thumbs refract it.
+        // Background: artwork tint with a softly blurred copy of the cover (API 31+).
         Box(
             Modifier
                 .fillMaxSize()
-                .layerBackdrop(sheetBackdrop)
                 .drawWithContent {
                     // Record the background for luminance sampling, then draw it once.
                     adaptive.layer.record { this@drawWithContent.drawContent() }
@@ -304,7 +290,7 @@ fun MobileGlassNowPlaying(
 
             Column(Modifier.graphicsLayer { alpha = contentAlpha() }) {
             Spacer(Modifier.height(14.dp))
-            Scrubber(viewModel = viewModel, song = currentSong, c = c, backdrop = sheetBackdrop, artColor = artColor)
+            Scrubber(viewModel = viewModel, song = currentSong, c = c, artColor = artColor)
             TransportRow(isPlaying, onPrevious, onPlayPause, onNext, c)
             Spacer(Modifier.height(10.dp))
             BottomStrip(
@@ -316,7 +302,6 @@ fun MobileGlassNowPlaying(
             Spacer(Modifier.height(34.dp))
             }
         }
-    }
     }
 }
 
@@ -781,7 +766,7 @@ private fun artSeekFill(art: Color?): Color? {
 // ─── Controls ────────────────────────────────────────────────────────────────
 
 @Composable
-private fun Scrubber(viewModel: MusicViewModel, song: Song?, c: NpColors, backdrop: com.kyant.backdrop.Backdrop, artColor: Color?) {
+private fun Scrubber(viewModel: MusicViewModel, song: Song?, c: NpColors, artColor: Color?) {
     // Filled part follows the cover: its hue, lifted to a bright, vivid tint so it reads on the dark sheet.
     val fillColor by animateColorAsState(artSeekFill(artColor) ?: c.text.copy(alpha = 0.9f), tween(450), label = "seekFill")
     // Position is read here (leaf) so the rest of the sheet doesn't recompose on every tick.
@@ -813,8 +798,8 @@ private fun Scrubber(viewModel: MusicViewModel, song: Song?, c: NpColors, backdr
             },
             valueRange = 0f..1f,
             visibilityThreshold = 0.001f,
-            backdrop = backdrop,
             accentColor = fillColor,
+            thumbColor = c.text,
             trackColorOverride = c.text.copy(alpha = 0.12f),
             trackHeight = 8.dp,
             thumbWidth = 40.dp,
@@ -930,7 +915,7 @@ private fun BottomStrip(pane: NowPlayingPane, onPane: (NowPlayingPane) -> Unit, 
                 modifier = Modifier
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .height(40.dp)
-                    .npGlassSurface(c, 40.dp)
+                    .npSurface(c)
                     .clickable(interactionSource = interaction, indication = null) { openSystemOutputSwitcher(context) }
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -951,36 +936,20 @@ private fun PaneToggle(icon: ImageVector, contentDescription: String, active: Bo
 
 // ─── Small pieces ────────────────────────────────────────────────────────────
 
-/** Liquid-glass surface (blur + lens from the Glass Style setting, no shadow) over the sheet's backdrop. */
+/** Solid capsule/disc behind the sheet's controls: the sheet colour lifted towards the text colour. */
 @Composable
-private fun Modifier.npGlassSurface(c: NpColors, height: Dp, active: Boolean = false): Modifier {
-    val backdrop = LocalNpBackdrop.current
-    val glass = floatingGlass(elementHeight = height)
+private fun Modifier.npSurface(c: NpColors, active: Boolean = false): Modifier {
+    // On a cover bright enough to flip the text to dark, a dark sheet colour would hide the icon.
+    val base = if ((c.text.luminance() > 0.5f) != (c.bottom.luminance() > 0.5f)) c.bottom else c.onText
     val surface by animateColorAsState(
-        if (active) c.text.copy(alpha = 0.92f) else c.text.copy(alpha = glass.surfaceAlpha * 0.45f),
-        tween(120), label = "glassSurface"
+        c.text.copy(alpha = if (active) 0.92f else 0.16f).compositeOver(base),
+        tween(120), label = "npSurface"
     )
-    return if (backdrop != null) {
-        this.drawBackdrop(
-            backdrop = backdrop,
-            shape = { Capsule() },
-            effects = {
-                vibrancy()
-                if (glass.blur.value > 0f) glassBlur(glass.blur.toPx())
-                if (glass.lensAmount.value > 0f) lens(glass.lensHeight.toPx(), glass.lensAmount.toPx())
-            },
-            shadow = { null },
-            innerShadow = { null },
-            onDrawSurface = { drawRect(surface) }
-        )
-    } else {
-        this.clip(PillShape).background(surface)
-    }
+    return this.background(surface, PillShape)
 }
 
 /**
- * Round liquid-glass control used across the sheet: the sheet's own backdrop is blurred and
- * refracted (parameters from Settings → Glass Style), with a light tint instead of a flat fill.
+ * Round solid control used across the sheet.
  * [active] turns it into a solid light disc; [progress] shows a spinner/ring in place of the icon.
  */
 @Composable
@@ -1000,13 +969,12 @@ private fun NpGlassButton(
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.88f else 1f, spring(dampingRatio = 0.6f, stiffness = 400f), label = "glassScale")
     val tint by animateColorAsState(if (active) c.onText else c.text, tween(120), label = "glassTint")
-    val glassModifier = Modifier.npGlassSurface(c, size, active)
 
     Box(
         modifier = modifier
             .size(size)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .then(glassModifier)
+            .npSurface(c, active)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

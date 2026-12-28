@@ -62,7 +62,7 @@ import com.aashik.music.viewmodel.MusicViewModel
 
 /**
  * Floating playback capsule (tablet reference, replaces AndroidAutoBottomBar).
- * Solid panel colour at 92% — no backdrop sampling (AGENTS.md §7).
+ * Solid panel colour (AGENTS.md §7).
  * Left: mode, previous, play/pause, next · centre: artwork + title (tap → Now Playing) ·
  * right: locate current song in the list, queue. A scrubbable progress line runs along the bottom.
  */
@@ -83,7 +83,7 @@ internal fun CarPlaybackCapsule(
         modifier = modifier
             .fillMaxWidth()
             .height(CarDims.CapsuleHeight)
-            .background(MobileTheme.panel.copy(alpha = 0.94f), CarCapsuleShape)
+            .background(MobileTheme.panel, CarCapsuleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

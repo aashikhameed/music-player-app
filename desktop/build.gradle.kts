@@ -8,7 +8,6 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
-    implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.3")
     implementation("org.json:json:20231013")
@@ -26,7 +25,7 @@ dependencies {
     implementation("org.openjfx:javafx-media:21.0.2:$jfxClassifier")
 }
 
-// The Kyant backdrop library is built for Java 21+, so the app runs on a JDK 21+ (Gradle finds one under ~/.gradle/jdks or
+// The app runs on a JDK 21+ (Gradle finds one under ~/.gradle/jdks or
 // the installed JDKs; set -Pdesktop.jdk=/path/to/jdk to override).
 val runtimeJdk: String? = (project.findProperty("desktop.jdk") as String?)
     ?: file(System.getProperty("user.home") + "/.gradle/jdks").listFiles()

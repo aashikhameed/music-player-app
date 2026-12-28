@@ -33,7 +33,7 @@ fun MobileGlassSegmentedPill(
     Box(
         modifier = modifier
             .height(height)
-            .floatingLiquidGlass(elementHeight = height)
+            .background(MobileTheme.raised, containerShape)
             .padding(3.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -88,7 +88,7 @@ fun MobileGlassBadgePill(
 
     Box(
         modifier = modifier
-            .mobileLiquidGlass(shape = shape, tintColor = tint)
+            .background(tint, shape)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {

@@ -284,10 +284,9 @@ object DesktopImageCache {
 }
 
 /**
- * Modern Liquid Glass Artwork Frame.
+ * Artwork frame.
  * Features:
  * - Asynchronous artwork loading with in-memory caching.
- * - Specular liquid glass border and subtle dark background.
  * - Graceful fallback to dark slate musical note icon.
  */
 @Composable
@@ -311,8 +310,7 @@ fun DesktopArtwork(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(DarkSurfaceVariant)
-            .border(GlassBorderSubtle, shape),
+            .background(DarkSurfaceVariant),
         contentAlignment = Alignment.Center
     ) {
         val bmp = bitmap
