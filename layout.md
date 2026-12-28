@@ -167,3 +167,10 @@ Settings > Appearance has an "ANT CLOCK" card (Many / Fewer / Few = 3 / 2 / 1 an
 
 ### Surface critters (2026-12-21)
 Ant clock: every 5-15 s a frog or grasshopper hops across the grass strip (one at a time, random side/species), drawn from a pre-baked sprite sheet inside the 30 fps sky canvas.
+
+### Ant clock redesign (2026-12-28)
+Supersedes the nest description above where they differ.
+- **Digits are dug galleries**: a cell opens (near-black `TunnelCol`, thin light rim) once an ant has settled in it and joins its open neighbours; it closes again when the digit scatters. Drawn into the cached parked-ant layer, so a settled clock costs nothing extra. The ants of a cell are spread evenly instead of clumped.
+- **Nest stays clear of the clock**: side shafts run down the left and right margins to a pantry, nursery, egg room and queen's chamber in the corners; the middle entrance is a short shaft ending above the digits. Stones and chambers avoid the digits and the song line.
+- **Light**: soil is visible (warm brown by day, darker at night) and falls off with depth in wavy layers; graded sky, two hill ranges, sun / moon with a soft halo, curved grass tufts, a few flowers. Colours live in `NestDay` / `NestNight`. Scenery is drawn for 1280x720 and scaled to other screens.
+- Song title is 85% white. Entrances, clock size and position, critters, clouds, drizzle, X and page dots are unchanged.

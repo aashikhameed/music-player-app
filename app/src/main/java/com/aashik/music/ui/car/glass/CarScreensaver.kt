@@ -84,40 +84,50 @@ enum class ScreensaverStyle(val label: String, val blurb: String) {
 
 private val SaverBg = Color(0xFF000000)
 
-private val SkyCol = Color(0xFF111B2B)
-private val HillCol = Color(0xFF16261F)
-private val GrassCol = Color(0xFF223A1D)
-private val GrassBladeCol = Color(0xFF30502A)
-private val MoundCol = Color(0xFF4B3322)
-private val SoilCol = Color(0xFF2B1B11)
-private val SoilBandCol = Color(0xFF311F14)
-private val TunnelWallCol = Color(0xFF3B281B)
-private val TunnelCol = Color(0xFF1B100A)
-private val PebbleCol = Color(0xFF3A271A)
-private val RockCol = Color(0xFF45342A)
-private val RockHiCol = Color(0xFF574438)
-private val RootCol = Color(0xFF4F3926)
-private val EggCol = Color(0xFF9A8A72)
+/** Nest scenery colours; day and night differ in light, not in layout. */
+private class NestLook(
+    val skyTop: Color, val skyLow: Color, val hillFar: Color, val hillNear: Color, val grass: Color, val blade: Color, val bladeHi: Color,
+    val mound: Color, val moundHi: Color, val humus: Color, val soilTop: Color, val soilLow: Color, val strata: Color, val pebble: Color,
+    val rock: Color, val rockHi: Color, val root: Color, val wall: Color, val egg: Color
+)
+private val NestDay = NestLook(
+    skyTop = Color(0xFF3F6E9C), skyLow = Color(0xFFA9C3CF), hillFar = Color(0xFF6E9490), hillNear = Color(0xFF4A7A4C), grass = Color(0xFF3A6B2E),
+    blade = Color(0xFF477F36), bladeHi = Color(0xFF6BA24A), mound = Color(0xFF6B4629), moundHi = Color(0xFF85593A), humus = Color(0xFF3A2415),
+    soilTop = Color(0xFF5E3D25), soilLow = Color(0xFF1C110A), strata = Color(0xFF7A5233), pebble = Color(0xFF7D5A3E),
+    rock = Color(0xFF6A5445), rockHi = Color(0xFF8A7362), root = Color(0xFF8A6845), wall = Color(0xFF75502F), egg = Color(0xFFE2D3B4)
+)
+private val NestNight = NestLook(
+    skyTop = Color(0xFF0A1222), skyLow = Color(0xFF22344C), hillFar = Color(0xFF1B2B3A), hillNear = Color(0xFF14241F), grass = Color(0xFF172A17),
+    blade = Color(0xFF20391F), bladeHi = Color(0xFF305030), mound = Color(0xFF38251A), moundHi = Color(0xFF4A3325), humus = Color(0xFF1C120B),
+    soilTop = Color(0xFF342216), soilLow = Color(0xFF0F0906), strata = Color(0xFF452E1E), pebble = Color(0xFF4A3526),
+    rock = Color(0xFF41352D), rockHi = Color(0xFF55473D), root = Color(0xFF4F3B28), wall = Color(0xFF452F1F), egg = Color(0xFFB3A78E)
+)
+private val TunnelCol = Color(0xFF120A06)                 // dug-out earth: nest tunnels and the clock's digits
+private val CLOCK_BLOCK = 224.dp                          // height of the clock block (8 cells)
+private const val CLOCK_CY = 0.47f                        // its vertical centre, as a fraction of the saver's height
+private val SAVER_BOTTOM = 40.dp                          // kept free under the saver's content
 private val NEST_HOLES = floatArrayOf(0.12f, 0.5f, 0.88f)   // x of the three entrances, as a fraction of the width
 private const val NEST_SURFACE = 0.15f                     // ground level, as a fraction of the height
 
-/** Where ants live: a cross-section of a nest (soil, tunnels, chambers with eggs, a strip of grass). Painted once into a bitmap, then one blit per frame. */
 private fun isDaytime(): Boolean = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
 
+/** Where ants live: a cross-section of a nest (soil, tunnels, chambers, a strip of grass). Painted once into a bitmap, then one blit per frame. */
 @Composable
 private fun Modifier.antNest(day: Boolean): Modifier {
     var size by remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     // Painted off the main thread, at half resolution, as an opaque bitmap (no blending on the GPU); black until it is ready
     val bmp by androidx.compose.runtime.produceState<ImageBitmap?>(null, size, day) {
         val w = size.width; val h = size.height
         if (w <= 0 || h <= 0) return@produceState
+        val clockTop = with(density) { (h - SAVER_BOTTOM.toPx()) * CLOCK_CY - CLOCK_BLOCK.toPx() * 3.5f / 8f }
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             val hw = (w / 2).coerceAtLeast(1); val hh = (h / 2).coerceAtLeast(1)
             val b = ImageBitmap(hw, hh, hasAlpha = false)
             androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
                 androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr,
                 androidx.compose.ui.graphics.Canvas(b), Size(hw.toFloat(), hh.toFloat())
-            ) { scale(hw / w.toFloat(), hh / h.toFloat(), pivot = Offset.Zero) { paintNest(w.toFloat(), h.toFloat(), day) } }
+            ) { scale(hw / w.toFloat(), hh / h.toFloat(), pivot = Offset.Zero) { paintNest(w.toFloat(), h.toFloat(), if (day) NestDay else NestNight, day, clockTop) } }
             b
         }
     }
@@ -129,111 +139,172 @@ private fun Modifier.antNest(day: Boolean): Modifier {
     }
 }
 
-private fun DrawScope.paintNest(w: Float, h: Float, day: Boolean) {
+/** Tunnels keep to the sides and the bottom corners, so nothing crosses the digits; [clockTop] is where the middle shaft ends. */
+private fun DrawScope.paintNest(w: Float, h: Float, look: NestLook, day: Boolean, clockTop: Float) {
     val rnd = kotlin.random.Random(42)
+    val u = minOf(w / 1280f, h / 720f)                    // drawn for 1280x720, scaled to other screens
     val ground = h * NEST_SURFACE
-    // Sky: night = stars + moon, day = sun with a halo (the drifting clouds are a separate animated layer), far hills
-    val sky = if (day) Color(0xFF6C93B8) else SkyCol
-    drawRect(sky, Offset.Zero, Size(w, ground))
-    if (day) {
-        val sun = Offset(w * 0.27f, ground * 0.5f)
-        drawCircle(Color(0xFFFFE9A0).copy(alpha = 0.14f), 78f, sun)
-        drawCircle(Color(0xFFFFE9A0).copy(alpha = 0.22f), 52f, sun)
-        drawCircle(Color(0xFFFFD84A), 27f, sun)
-        for (k in 0 until 12) {   // short rays
-            val ang = k * 0.5236f
-            drawLine(Color(0xFFFFD84A), sun + Offset(kotlin.math.cos(ang) * 34f, kotlin.math.sin(ang) * 34f), sun + Offset(kotlin.math.cos(ang) * 46f, kotlin.math.sin(ang) * 46f), 3.5f, androidx.compose.ui.graphics.StrokeCap.Round)
+    fun sinf(v: Float) = kotlin.math.sin(v)
+    /** Filled shape under a gently rolling line. */
+    fun rolling(base: Float, amp: Float, wave: Float, phase: Float, bottom: Float, col: Color) {
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, bottom)
+            var x = 0f
+            while (x <= w + 12f * u) { lineTo(x, base - amp * (0.65f * sinf(x / (wave * u) + phase) + 0.35f * sinf(x / (wave * 0.37f * u) + phase * 2f))); x += 12f * u }
+            lineTo(w, bottom); close()
         }
-    } else {
-        repeat(34) { drawCircle(Color(0xFFC9D2E3).copy(alpha = 0.25f + rnd.nextFloat() * 0.5f), 1f + rnd.nextFloat() * 1.6f, Offset(rnd.nextFloat() * w, rnd.nextFloat() * ground * 0.7f)) }
-        drawCircle(Color(0xFFE9E5D0), 17f, Offset(w * 0.27f, ground * 0.3f))
-        drawCircle(sky, 14f, Offset(w * 0.27f + 9f, ground * 0.3f - 4f))
+        drawPath(path, col)
     }
-    val hills = androidx.compose.ui.graphics.Path().apply {
-        moveTo(0f, ground)
-        var x = 0f
-        while (x <= w + 40f) { lineTo(x, ground - 20f - 16f * kotlin.math.sin(x / 190f) - 9f * kotlin.math.sin(x / 71f + 1f)); x += 40f }
-        lineTo(w, ground); close()
-    }
-    drawPath(hills, if (day) Color(0xFF3D6B3A) else HillCol)
-    // Soil
-    drawRect(SoilCol, Offset(0f, ground), Size(w, h - ground))
-    var y = ground + h * 0.08f
-    while (y < h) { val bh = h * (0.05f + rnd.nextFloat() * 0.07f); drawRect(SoilBandCol, Offset(0f, y), Size(w, bh)); y += bh + h * (0.10f + rnd.nextFloat() * 0.12f) }
-    repeat(60) {
-        val r = 2.5f + rnd.nextFloat() * 8f
-        drawOval(PebbleCol, Offset(rnd.nextFloat() * w, ground + 10f + rnd.nextFloat() * (h - ground)), Size(r * 2f, r * (1.2f + rnd.nextFloat() * 0.5f)))
-    }
-    repeat(7) {   // buried rocks with a lighter top edge
-        val rw = 22f + rnd.nextFloat() * 34f; val rh = rw * (0.55f + rnd.nextFloat() * 0.3f)
-        val rx = rnd.nextFloat() * w; val ry = ground + 40f + rnd.nextFloat() * (h - ground - 60f)
-        drawOval(RockCol, Offset(rx, ry), Size(rw, rh))
-        drawOval(RockHiCol, Offset(rx + rw * 0.18f, ry + rh * 0.12f), Size(rw * 0.45f, rh * 0.28f))
-    }
-    // Roots hanging from the grass
-    fun root(x0: Float, len: Float, width: Float) {
-        val path = androidx.compose.ui.graphics.Path(); var x = x0; var yy = ground; path.moveTo(x, yy)
-        var t = 0f
-        while (t < len) { x += (rnd.nextFloat() - 0.5f) * 14f; yy += 14f; t += 14f; path.lineTo(x, yy)
-            if (rnd.nextFloat() < 0.18f) { val bx = x + (if (rnd.nextBoolean()) 26f else -26f); drawLine(RootCol, Offset(x, yy), Offset(bx, yy + 18f), width * 0.6f, androidx.compose.ui.graphics.StrokeCap.Round) } }
-        drawPath(path, RootCol, style = androidx.compose.ui.graphics.drawscope.Stroke(width, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-    }
-    repeat(16) { root(rnd.nextFloat() * w, 40f + rnd.nextFloat() * 120f, 2f + rnd.nextFloat() * 2f) }
 
-    // Tunnels: collect, then draw all walls, then all interiors, so junctions merge cleanly
-    class Tun(val path: androidx.compose.ui.graphics.Path, val width: Float)
-    val tunnels = ArrayList<Tun>(); val chambers = ArrayList<FloatArray>()
-    fun tunnel(x0: Float, y0: Float, a0: Float, steps: Int, width: Float, depth: Int) {
-        val path = androidx.compose.ui.graphics.Path(); var x = x0; var yy = y0; var a = a0
-        path.moveTo(x, yy)
-        for (i in 0 until steps) {
-            a += (rnd.nextFloat() - 0.5f) * 0.7f
-            a = a.coerceIn(0.35f, 2.75f)
-            x += kotlin.math.cos(a) * 34f; yy += kotlin.math.sin(a) * 34f
-            if (x < 0f || x > w || yy > h - 20f) break
-            path.lineTo(x, yy)
-            if (depth < 2 && i > 3 && i % 6 == 0 && rnd.nextFloat() < 0.6f) {
-                val side = if (rnd.nextBoolean()) 0.9f else -0.9f
-                tunnel(x, yy, (a + side).coerceIn(0.2f, 2.9f), steps / 2, width * 0.75f, depth + 1)
-            }
+    // Sky: lighter towards the horizon, sun or moon with a soft halo, two ranges of hills
+    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(look.skyTop, look.skyLow), 0f, ground), Offset.Zero, Size(w, ground))
+    val orb = Offset(w * 0.27f, ground * 0.42f)
+    if (day) {
+        for (k in 1..4) drawCircle(Color(0xFFFFE7A8).copy(alpha = 0.13f), (20f + k * 11f) * u, orb)
+        drawCircle(Color(0xFFFFE08A), 20f * u, orb)
+    } else {
+        repeat(46) {
+            val big = it % 9 == 0
+            drawCircle(Color(0xFFDCE5F5).copy(alpha = if (big) 0.9f else 0.2f + rnd.nextFloat() * 0.4f), (if (big) 1.9f else 0.8f + rnd.nextFloat() * 0.6f) * u,
+                Offset(rnd.nextFloat() * w, rnd.nextFloat() * ground * 0.72f))
         }
-        tunnels.add(Tun(path, width))
-        if (steps > 6) chambers.add(floatArrayOf(x, yy, 56f + rnd.nextFloat() * 28f, 26f + rnd.nextFloat() * 10f))
+        for (k in 1..3) drawCircle(Color(0xFFCAD7EE).copy(alpha = 0.06f), (15f + k * 10f) * u, orb)
+        val disc = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(orb, 15f * u)) }
+        val bite = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(orb + Offset(8f * u, -4f * u), 13f * u)) }
+        drawPath(androidx.compose.ui.graphics.Path().apply { op(disc, bite, androidx.compose.ui.graphics.PathOperation.Difference) }, Color(0xFFF0EAD2))
     }
-    for (ex in NEST_HOLES) tunnel(w * ex, ground + 4f, 1.57f + (rnd.nextFloat() - 0.5f) * 0.6f, 22, 22f, 0)
-    // Galleries joining neighbouring entrances at depth
-    val st = { wd: Float -> androidx.compose.ui.graphics.drawscope.Stroke(wd, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round) }
-    for (t in tunnels) drawPath(t.path, TunnelWallCol, style = st(t.width + 9f))
-    for (c in chambers) drawOval(TunnelWallCol, Offset(c[0] - c[2] - 4.5f, c[1] - c[3] - 4.5f), Size((c[2] + 4.5f) * 2f, (c[3] + 4.5f) * 2f))
-    for (t in tunnels) drawPath(t.path, TunnelCol, style = st(t.width))
-    for (c in chambers) {
-        drawOval(TunnelCol, Offset(c[0] - c[2], c[1] - c[3]), Size(c[2] * 2f, c[3] * 2f))
-        repeat(3 + rnd.nextInt(5)) {   // eggs and larvae on the chamber floor
-            val ex = c[0] + (rnd.nextFloat() - 0.5f) * c[2] * 1.3f; val ey = c[1] + c[3] * 0.35f + rnd.nextFloat() * c[3] * 0.3f
-            drawOval(EggCol, Offset(ex - 6f, ey - 4f), Size(12f, 8f + rnd.nextFloat() * 3f))
+    rolling(ground - 24f * u, 12f * u, 170f, 0.6f, ground, look.hillFar)
+    rolling(ground - 13f * u, 8f * u, 120f, 2.4f, ground, look.hillNear)
+
+    // Soil: warm under the grass, darker with depth, in wavy layers
+    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(look.soilTop, look.soilLow), ground, h), Offset(0f, ground), Size(w, h - ground))
+    var y = ground + 66f * u; var band = 0
+    while (y < h) {
+        val th = (16f + rnd.nextFloat() * 26f) * u; val ph = band * 1.7f; val fade = 0.30f * (1f - (y - ground) / (h - ground))
+        val path = androidx.compose.ui.graphics.Path()
+        var x = 0f; path.moveTo(0f, y + 7f * u * sinf(ph))
+        while (x <= w) { x += 16f * u; path.lineTo(x, y + 7f * u * sinf(x / (150f * u) + ph)) }
+        while (x >= 0f) { path.lineTo(x, y + th + 6f * u * sinf(x / (110f * u) + ph * 1.6f)); x -= 16f * u }
+        path.close(); drawPath(path, look.strata.copy(alpha = fade))
+        y += th + (44f + rnd.nextFloat() * 40f) * u; band++
+    }
+    val depth = { yy: Float -> 1f - 0.75f * ((yy - ground) / (h - ground)) }    // things sink into the dark
+    repeat(110) {
+        val r = (1.2f + rnd.nextFloat() * 3.4f) * u; val py = ground + 14f * u + rnd.nextFloat() * (h - ground)
+        drawOval(look.pebble.copy(alpha = 0.55f * depth(py).coerceAtLeast(0f)), Offset(rnd.nextFloat() * w, py), Size(r * 2.2f, r * 1.5f))
+    }
+    for (rk in floatArrayOf(0.215f, 0.80f, 0.35f, 0.70f, 0.965f).withIndex()) {   // buried stones, clear of the digits
+        val ry = h * floatArrayOf(0.77f, 0.72f, 0.92f, 0.95f, 0.71f)[rk.index]; val rw = (26f + rk.index * 5f) * u; val a = 0.4f + 0.6f * depth(ry).coerceAtLeast(0f)
+        drawOval(look.rock.copy(alpha = a), Offset(w * rk.value - rw / 2f, ry), Size(rw, rw * 0.62f))
+        drawOval(look.rockHi.copy(alpha = a), Offset(w * rk.value - rw * 0.3f, ry + rw * 0.08f), Size(rw * 0.45f, rw * 0.16f))
+    }
+    // Fine roots under the grass, tapering off
+    repeat(26) {
+        var x = rnd.nextFloat() * w; var yy = ground; val steps = 3 + rnd.nextInt(5); val lean = (rnd.nextFloat() - 0.5f) * 7f * u
+        for (k in 0 until steps) {
+            val nx = x + lean + (rnd.nextFloat() - 0.5f) * 8f * u; val ny = yy + 9f * u
+            drawLine(look.root.copy(alpha = 0.55f * (1f - k / steps.toFloat())), Offset(x, yy), Offset(nx, ny), 2.4f * u * (1f - 0.7f * k / steps), StrokeCap.Round)
+            x = nx; yy = ny
         }
     }
-    // Grass, mounds and entrances
-    drawRect(if (day) Color(0xFF3F7A33) else GrassCol, Offset(0f, ground - 10f), Size(w, 10f))
-    var gx = 0f
-    while (gx < w) {
-        val bh = 8f + rnd.nextFloat() * 20f
-        drawLine(if (day) Color(0xFF5AA046) else GrassBladeCol, Offset(gx, ground - 5f), Offset(gx + (rnd.nextFloat() - 0.5f) * 10f, ground - 5f - bh), 3f, androidx.compose.ui.graphics.StrokeCap.Round)
-        gx += 8f + rnd.nextFloat() * 8f
+
+    // Tunnels and chambers: all walls first, then all interiors, so junctions merge cleanly
+    fun px(f: Float) = f * w
+    fun py(f: Float) = f * h
+    val shafts = androidx.compose.ui.graphics.Path().apply {
+        moveTo(px(NEST_HOLES[0]), ground - 6f * u)
+        cubicTo(px(0.115f), py(0.26f), px(0.045f), py(0.28f), px(0.05f), py(0.44f))
+        cubicTo(px(0.055f), py(0.60f), px(0.115f), py(0.62f), px(0.12f), py(0.82f))
+        moveTo(px(0.12f), py(0.82f)); cubicTo(px(0.17f), py(0.90f), px(0.21f), py(0.88f), px(0.265f), py(0.965f))
+        moveTo(px(0.072f), py(0.61f)); cubicTo(px(0.05f), py(0.68f), px(0.02f), py(0.68f), px(-0.02f), py(0.73f))
+        moveTo(px(NEST_HOLES[2]), ground - 6f * u)
+        cubicTo(px(0.885f), py(0.25f), px(0.955f), py(0.27f), px(0.955f), py(0.40f))
+        cubicTo(px(0.955f), py(0.56f), px(0.90f), py(0.64f), px(0.875f), py(0.83f))
+        moveTo(px(0.952f), py(0.46f)); cubicTo(px(0.97f), py(0.52f), px(0.985f), py(0.54f), px(1.02f), py(0.55f))
+        moveTo(px(0.875f), py(0.83f)); cubicTo(px(0.82f), py(0.90f), px(0.79f), py(0.91f), px(0.745f), py(1.02f))
+        moveTo(px(NEST_HOLES[1]), ground - 6f * u)       // the middle shaft leads into the clock
+        lineTo(px(NEST_HOLES[1]), (clockTop - 4f * u).coerceAtLeast(ground + 6f * u))
     }
+    val rooms = arrayOf(   // x, y, half width, half height
+        floatArrayOf(px(0.05f), py(0.45f), 44f * u, 25f * u), floatArrayOf(px(0.125f), py(0.845f), 92f * u, 40f * u),
+        floatArrayOf(px(0.953f), py(0.385f), 40f * u, 23f * u), floatArrayOf(px(0.868f), py(0.84f), 100f * u, 44f * u)
+    )
+    val rim = 4.5f * u
+    fun stroke(wd: Float) = Stroke(wd, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    fun room(c: FloatArray, grow: Float, col: Color) = drawOval(col, Offset(c[0] - c[2] - grow, c[1] - c[3] - grow), Size((c[2] + grow) * 2f, (c[3] + grow) * 2f))
+    drawPath(shafts, look.wall, style = stroke(20f * u + rim * 2f)); for (c in rooms) room(c, rim, look.wall)
+    drawPath(shafts, TunnelCol, style = stroke(20f * u)); for (c in rooms) room(c, 0f, TunnelCol)
+
+    fun egg(x: Float, yy: Float, k: Float) {
+        drawOval(look.egg, Offset(x - 6f * u * k, yy - 4.2f * u * k), Size(12f * u * k, 8.4f * u * k))
+        drawOval(Color.White.copy(alpha = 0.35f), Offset(x - 3.4f * u * k, yy - 2.8f * u * k), Size(5f * u * k, 2.4f * u * k))
+    }
+    fun resident(x: Float, yy: Float, len: Float, deg: Float) = withTransform({
+        translate(x, yy); rotate(deg, Offset.Zero); scale(len / FRAME, len / FRAME, Offset.Zero); translate(-FRAME / 2f, -FRAME / 2f)
+    }) { drawAntFrame(8, DefaultAntPalette, 0f) }
+    // Nursery: a heap of eggs with a nurse
+    rooms[1].let { c ->
+        for (row in 0..2) for (k in 0 until 6 - row * 2) egg(c[0] + ((k - (5 - row * 2) / 2f) * 12.5f - 20f) * u, c[1] + (24f - row * 8f) * u, 1f)
+        resident(c[0] + 46f * u, c[1] + 8f * u, 34f * u, -78f)
+    }
+    // Queen's chamber
+    rooms[3].let { c ->
+        resident(c[0] - 6f * u, c[1] + 6f * u, 74f * u, 84f)
+        resident(c[0] + 62f * u, c[1] + 4f * u, 30f * u, -80f)
+        for (k in 0..3) egg(c[0] - (52f + k * 10f) * u, c[1] + (18f - (k % 2) * 7f) * u, 0.85f)
+    }
+    // Pantry: seeds and a piece of leaf
+    rooms[0].let { c ->
+        for (k in 0..4) drawOval(Color(0xFFC08A3E).copy(alpha = if (day) 1f else 0.7f), Offset(c[0] + (-26f + k * 9f) * u, c[1] + (9f - (k % 2) * 4f) * u), Size(9f * u, 6f * u))
+        drawOval(look.bladeHi, Offset(c[0] + 14f * u, c[1] + 2f * u), Size(18f * u, 9f * u))
+    }
+    rooms[2].let { c -> for (k in 0..3) egg(c[0] + (-16f + k * 10f) * u, c[1] + (12f - (k % 2) * 5f) * u, 0.8f) }
+
+    // Mounds, then turf with an uneven underside and curved blades in tufts
     for (ex in NEST_HOLES) {
         val hx = w * ex
-        val mound = androidx.compose.ui.graphics.Path().apply { moveTo(hx - 58f, ground + 2f); quadraticBezierTo(hx, ground - 46f, hx + 58f, ground + 2f); close() }
-        drawPath(mound, MoundCol)
-        drawOval(TunnelCol, Offset(hx - 17f, ground - 13f), Size(34f, 14f))
+        fun heap(half: Float, top: Float, col: Color) = drawPath(androidx.compose.ui.graphics.Path().apply {
+            moveTo(hx - half * u, ground + 3f * u)
+            cubicTo(hx - half * 0.5f * u, ground, hx - half * 0.42f * u, ground - top * u, hx, ground - top * u)
+            cubicTo(hx + half * 0.42f * u, ground - top * u, hx + half * 0.5f * u, ground, hx + half * u, ground + 3f * u)
+            quadraticBezierTo(hx, ground + half * 0.22f * u, hx - half * u, ground + 3f * u); close()
+        }, col)
+        heap(66f, 24f, look.mound); heap(40f, 21f, look.moundHi)
     }
-    // Keep it dark so the time reads undisturbed: dim the sky a little, the soil a lot, and fade to near-black towards the bottom
-    drawRect(Color.Black.copy(alpha = 0.22f), Offset.Zero, Size(w, ground))
-    drawRect(Color.Black.copy(alpha = 0.62f), Offset(0f, ground), Size(w, h - ground))
-    drawRect(
-        androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)), startY = h * 0.45f, endY = h),
-        Offset(0f, h * 0.45f), Size(w, h * 0.55f)
-    )
+    var gx = 0f
+    val clear = { x: Float -> NEST_HOLES.none { kotlin.math.abs(x - it * w) < 46f * u } }
+    while (gx < w) {
+        val next = gx + (9f + rnd.nextFloat() * 9f) * u
+        if (clear(gx + 7f * u)) {
+            drawOval(look.humus, Offset(gx - 10f * u, ground - 5f * u), Size(34f * u, (12f + rnd.nextFloat() * 8f) * u))
+            drawOval(look.grass, Offset(gx - 8f * u, ground - 8f * u), Size(30f * u, 12f * u))
+        }
+        gx = next
+    }
+    gx = 0f
+    while (gx < w) {
+        if (clear(gx)) {
+            val tall = 7f + 9f * (0.5f + 0.5f * sinf(gx / (47f * u))) + rnd.nextFloat() * 5f
+            for (k in -1..1) {
+                val bend = (k * 5f + (rnd.nextFloat() - 0.5f) * 5f) * u; val top = tall * (1f - 0.25f * kotlin.math.abs(k)) * u; val half = 1.7f * u
+                drawPath(androidx.compose.ui.graphics.Path().apply {
+                    moveTo(gx - half, ground - 2f * u)
+                    quadraticBezierTo(gx, ground - top * 0.6f, gx + bend, ground - 3f * u - top)
+                    quadraticBezierTo(gx + half * 2f, ground - top * 0.5f, gx + half, ground - 2f * u); close()
+                }, if (rnd.nextFloat() < 0.35f) look.bladeHi else look.blade)
+            }
+        }
+        gx += (5f + rnd.nextFloat() * 6f) * u
+    }
+    for (f in floatArrayOf(0.045f, 0.20f, 0.355f, 0.41f, 0.635f, 0.77f)) {   // a few small flowers
+        val fx = f * w; val fy = ground - 17f * u
+        drawLine(look.blade, Offset(fx, ground - 3f * u), Offset(fx, fy), 1.6f * u)
+        val petal = (if (f * 1000 % 2f < 1f) Color(0xFFF2E9D8) else Color(0xFFE7B24C)).copy(alpha = if (day) 1f else 0.5f)
+        for (k in 0 until 5) drawCircle(petal, 2.1f * u, Offset(fx + 2.7f * u * sinf(k * 1.2566f), fy - 2.7f * u * sinf(k * 1.2566f + 1.5708f)))
+        drawCircle(Color(0xFFB9742A), 1.5f * u, Offset(fx, fy))
+    }
+    for (ex in NEST_HOLES) drawOval(TunnelCol, Offset(w * ex - 15f * u, ground - 21f * u), Size(30f * u, 11f * u))
+    for (ex in NEST_HOLES) drawRect(TunnelCol, Offset(w * ex - 10f * u, ground - 15f * u), Size(20f * u, 26f * u))
 }
 
 @Composable
@@ -299,6 +370,9 @@ private val GLYPHS = mapOf(
 private const val ANT_CAP = 260
 private const val NEST_NHOLES = 3
 private const val ANT_PER = 3         // ants per lit cell: strokes read as small crowds, not a lattice
+/** Where the ants of one cell stand (x, y pairs, in cells from its middle): spread out, so a stroke is evenly filled. */
+private val ANT_SPOTS = arrayOf(floatArrayOf(0f, 0f), floatArrayOf(-0.19f, -0.2f, 0.19f, 0.2f), floatArrayOf(-0.24f, -0.2f, 0.25f, -0.08f, -0.03f, 0.27f))
+private const val DIG_WIDTH = 0.92f   // width of the galleries dug for the digits, in cells
 private const val ANT_XR = 0.78f      // column pitch / row pitch: ants are longer than wide
 private const val ANT_LEN = 0.72f     // ant length in row pitches (no vertical overlap)
 private const val FRAME = 64          // sprite frame size in px
@@ -380,11 +454,17 @@ private fun DrawScope.drawAntFrame(f: Int, pal: AntPalette, ox: Float = f * FRAM
     drawCircle(Color(0xFF0B0502), 1.5f * k, p(34.2f, 14f))
 }
 
+/** Soft edge of the dug-out digits; translucent, so it suits the day and the night soil. */
+private val DigRim = Color(0xFFDDAE7C).copy(alpha = 0.55f)
+
 private class AntColony {
     val x = FloatArray(ANT_CAP); val y = FloatArray(ANT_CAP); val th = FloatArray(ANT_CAP)   // th: radians, 0 = up, clockwise
     val speed = FloatArray(ANT_CAP); val gait = FloatArray(ANT_CAP)
     val tx = FloatArray(ANT_CAP); val ty = FloatArray(ANT_CAP)
     val mode = IntArray(ANT_CAP); val slot = IntArray(ANT_CAP)
+    val cellAt = IntArray(ANT_CAP)       // glyph cell (row * 5 + column) an ant belongs to
+    val dug = BooleanArray(8 * 35)       // cells of each slot that already have an ant in place: these are dug out
+    val digPath = androidx.compose.ui.graphics.Path()
     var w = 0f; var h = 0f; var cell = 1f
     var text = ""
     var chars = CharArray(0)
@@ -662,6 +742,26 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
     }
 
     // Lay the text out in cell units and (re)assign ants for the given slots
+    /** Galleries behind the settled ants: a cell opens once an ant stands in it and joins its open neighbours, so the digits look dug. */
+    fun digGalleries() {
+        val c = col
+        c.dug.fill(false)
+        for (i in 0 until ANT_CAP) if (c.mode[i] == M_PARK && c.slot[i] in 0..7) c.dug[c.slot[i] * 35 + c.cellAt[i]] = true
+        val path = c.digPath; path.rewind()
+        val oy = c.cy - 3.5f * c.cell - c.layerTop
+        for (sl in c.chars.indices) for (r in 0..6) for (cc in 0..4) {
+            fun open(rr: Int, ccc: Int) = rr in 0..6 && ccc in 0..4 && c.dug[sl * 35 + rr * 5 + ccc]
+            if (sl > 7 || !open(r, cc)) continue
+            fun x(k: Int) = c.w / 2f + (c.slotX[sl] + k + 0.5f) * ANT_XR * c.cell
+            fun y(k: Int) = oy + (k + 0.5f) * c.cell
+            path.moveTo(x(cc), y(r)); path.lineTo(x(cc) + 0.1f, y(r))
+            if (open(r, cc + 1)) { path.moveTo(x(cc), y(r)); path.lineTo(x(cc + 1), y(r)) }
+            if (open(r + 1, cc)) { path.moveTo(x(cc), y(r)); path.lineTo(x(cc), y(r + 1)) }
+            // Diagonals only where no straight link already joins the two
+            if (open(r + 1, cc + 1) && !open(r, cc + 1) && !open(r + 1, cc)) { path.moveTo(x(cc), y(r)); path.lineTo(x(cc + 1), y(r + 1)) }
+            if (open(r + 1, cc - 1) && !open(r, cc - 1) && !open(r + 1, cc)) { path.moveTo(x(cc), y(r)); path.lineTo(x(cc - 1), y(r + 1)) }
+        }
+    }
     fun layout(text: String) {
         val c = col
         c.chars = text.toCharArray()
@@ -670,7 +770,7 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
         for ((i, ch) in c.chars.withIndex()) { c.slotX[i] = cursor; cursor += if (ch == ':') 2f else 6f }
         val total = cursor - 1f
         c.cell = minOf(c.w * 0.94f / ((total + 1f) * ANT_XR), c.blockH / 8f)
-        c.cy = c.h * 0.47f
+        c.cy = c.h * CLOCK_CY
         c.sizeKey.intValue = (c.cell * ANT_LEN).toInt().coerceAtLeast(8)
         // Parked ants are cached only over the clock block, not the whole page
         val lh = (c.cell * 9f).toInt().coerceAtLeast(1)
@@ -684,6 +784,7 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
         }
         for (i in c.slotX.indices) c.slotX[i] -= total / 2f
     }
+    val bufCell = remember { IntArray(35 * ANT_PER) }
     fun cellsOf(slotIdx: Int, out: FloatArray): Int {
         val c = col
         val ch = c.chars[slotIdx]
@@ -691,9 +792,12 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
         val oy = c.cy - 3.5f * c.cell
         var n = 0
         for ((r, row) in rows.split(',').withIndex()) for ((cc, bit) in row.withIndex()) if (bit == '1') {
-            for (k in 0 until c.per) {   // scattered inside the cell like a real crowd
-                out[n * 2] = c.w / 2f + (c.slotX[slotIdx] + cc + 0.5f + (rnd.nextFloat() - 0.5f) * 0.45f) * c.cell * ANT_XR
-                out[n * 2 + 1] = oy + (r + 0.5f + (rnd.nextFloat() - 0.5f) * 0.55f) * c.cell
+            val spots = ANT_SPOTS[c.per.coerceIn(1, ANT_SPOTS.size) - 1]
+            val flip = if ((r + cc) % 2 == 0) 1f else -1f   // mirrored in every other cell, so no pattern shows
+            for (k in 0 until c.per) {
+                out[n * 2] = c.w / 2f + ((c.slotX[slotIdx] + cc + 0.5f) * ANT_XR + flip * spots[k * 2] + (rnd.nextFloat() - 0.5f) * 0.1f) * c.cell
+                out[n * 2 + 1] = oy + (r + 0.5f + spots[k * 2 + 1] + (rnd.nextFloat() - 0.5f) * 0.1f) * c.cell
+                bufCell[n] = r * 5 + cc
                 n++
             }
         }
@@ -721,7 +825,7 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
                     free
                 }
                 c.tx[a] = buf[cellIdx * 2]; c.ty[a] = buf[cellIdx * 2 + 1]
-                c.rest[a] = (rnd.nextFloat() - 0.5f) * 1.9f; c.slot[a] = s
+                c.rest[a] = (rnd.nextFloat() - 0.5f) * 1.9f; c.slot[a] = s; c.cellAt[a] = bufCell[cellIdx]
                 if (c.mode[a] != M_HOLD) c.mode[a] = M_WALK
             }
             // Spare ants of this slot leave by the nearest edge
@@ -884,12 +988,16 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
                 val sh = c.sheet
                 if ((c.needRebake || unbaked) && c.time - c.lastBake > 0.2f && c.layer != null && sh != null) {
                     c.lastBake = c.time; c.needRebake = false
+                    digGalleries()
                     val lay = c.layer!!; val spr = c.spr; val top = c.layerTop
                     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(
                         androidx.compose.ui.unit.Density(1f), androidx.compose.ui.unit.LayoutDirection.Ltr, c.layerCanvas!!,
                         Size(lay.width.toFloat(), lay.height.toFloat())
                     ) {
                         drawRect(Color.Transparent, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                        val dig = c.cell * DIG_WIDTH
+                        fun gallery(wd: Float, col: Color) = drawPath(c.digPath, col, style = Stroke(wd, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                        gallery(dig + c.cell * 0.14f, DigRim); gallery(dig, TunnelCol)
                         for (i in 0 until ANT_CAP) if (c.mode[i] == M_PARK && kotlin.math.abs(wrapPi(c.rest[i] - c.th[i])) < 0.02f) {
                             drawImage(sh, androidx.compose.ui.unit.IntOffset(8 * spr, headingOf(c.th[i]) * spr), androidx.compose.ui.unit.IntSize(spr, spr),
                                 androidx.compose.ui.unit.IntOffset((c.x[i] - spr / 2f).toInt(), (c.y[i] - top - spr / 2f).toInt()), androidx.compose.ui.unit.IntSize(spr, spr),
@@ -907,7 +1015,7 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
         }
     }
 
-    col.blockH = with(androidx.compose.ui.platform.LocalDensity.current) { 224.dp.toPx() }
+    col.blockH = with(androidx.compose.ui.platform.LocalDensity.current) { CLOCK_BLOCK.toPx() }
     Box(Modifier.fillMaxSize()) {
         NestSky(remember { isDaytime() }, low, { col.idle }, Modifier.align(Alignment.TopStart))   // never switched off
         Canvas(
@@ -939,7 +1047,7 @@ private fun AntClockSaver(viewModel: MusicViewModel, albumArt: ImageBitmap?) {
                 )
             }
         }
-        SongLine(viewModel, 0.6f, 20, Modifier.align(Alignment.BottomCenter).padding(bottom = 62.dp))
+        SongLine(viewModel, 0.85f, 20, Modifier.align(Alignment.BottomCenter).padding(bottom = 62.dp))
     }
 }
 
@@ -1002,8 +1110,7 @@ fun CarScreensaverPicker(viewModel: MusicViewModel, albumArt: ImageBitmap?, onCl
             modifier = Modifier.fillMaxSize(),
             label = "saverPicker"
         ) { i ->
-            // Bottom 96 dp belongs to the Cancel / name / Select bar
-            Box(Modifier.fillMaxSize().then(if (styles[i] == ScreensaverStyle.ANTCLOCK) Modifier.antNest(isDaytime()) else Modifier.background(saverBgFor(styles[i], albumArt)).padding(bottom = 40.dp)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().then(if (styles[i] == ScreensaverStyle.ANTCLOCK) Modifier.antNest(isDaytime()) else Modifier.background(saverBgFor(styles[i], albumArt)).padding(bottom = SAVER_BOTTOM)), contentAlignment = Alignment.Center) {
                 SaverContent(viewModel, styles[i], albumArt)
             }
         }
