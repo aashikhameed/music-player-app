@@ -103,6 +103,7 @@ import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -138,6 +139,7 @@ import com.aashik.music.service.DownloadStatus
 import com.aashik.music.ui.VideoPlayerView
 import com.aashik.music.ui.designsystem.Text
 import com.aashik.music.ui.mobile.glass.LiquidSlider
+import com.aashik.music.ui.mobile.glass.MobilePalettes
 import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.aashik.music.viewmodel.MusicViewModel
 import com.kyant.backdrop.Backdrop
@@ -254,9 +256,12 @@ internal fun CarNowPlaying(
         ) {
             Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp)) {
                 if (isVideoActive) {
-                    VideoTopBar(viewModel = viewModel, song = song, onClose = onClose, onSongActions = onSongActions)
-                    Spacer(Modifier.weight(1f))
-                    VideoControlDeck(viewModel = viewModel, song = song, backdrop = backdrop)
+                    // The picture is always dark behind these, so the Light theme's dark glyphs would vanish
+                    CompositionLocalProvider(LocalCarPalette provides if (MobileTheme.isDark) null else MobilePalettes.Dark) {
+                        VideoTopBar(viewModel = viewModel, song = song, onClose = onClose, onSongActions = onSongActions)
+                        Spacer(Modifier.weight(1f))
+                        VideoControlDeck(viewModel = viewModel, song = song, backdrop = backdrop)
+                    }
                     Spacer(Modifier.height(24.dp))
                 } else {
                     NowPlayingBody(
@@ -1115,6 +1120,7 @@ private fun DownloadButton(
  */
 @Composable
 private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdrop) {
+    val palette = carPalette
     val positionMs by viewModel.positionFlow.collectAsState()
     val durationMs by viewModel.durationFlow.collectAsState()
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -1139,8 +1145,8 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
             backdrop = backdrop,
             modifier = Modifier.fillMaxWidth().height(28.dp),
             thumbOnlyWhileSeeking = true,
-            accentColor = MobileTheme.text,
-            trackColorOverride = MobileTheme.text.copy(alpha = 0.14f),
+            accentColor = palette.text,
+            trackColorOverride = palette.text.copy(alpha = 0.14f),
             trackHeight = 12.dp,
             thumbWidth = 40.dp,
             thumbHeight = 24.dp,
@@ -1154,7 +1160,7 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
             }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(carFormatTime(shownMs), color = MobileTheme.text, style = TabularDigits, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(carFormatTime(shownMs), color = palette.text, style = TabularDigits, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             Text(
                 when {
                     // Nothing played yet: the player still holds its 1 ms placeholder, so use the song's own length
@@ -1163,7 +1169,7 @@ private fun SeekSlider(viewModel: MusicViewModel, song: Song?, backdrop: Backdro
                     durationMs > 1L -> "-" + carFormatTime((durationMs - shownMs).coerceAtLeast(0))
                     else -> "Live"
                 },
-                color = MobileTheme.textSecondary, style = TabularDigits, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1
+                color = palette.textSecondary, style = TabularDigits, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1
             )
         }
     }
@@ -1271,6 +1277,7 @@ private val LyricOrigin = TransformOrigin(0f, 0.5f)
  */
 @Composable
 private fun VideoTopBar(viewModel: MusicViewModel, song: Song?, onClose: () -> Unit, onSongActions: (Song) -> Unit) {
+    val palette = carPalette
     val favoritePaths by viewModel.favoritePaths.collectAsState()
     val isFavorite = song?.path?.let { favoritePaths.contains(it) } == true
     val heartScale = rememberHeartScale(isFavorite)
@@ -1280,8 +1287,8 @@ private fun VideoTopBar(viewModel: MusicViewModel, song: Song?, onClose: () -> U
             size = HudBarHeight, glyph = 24.dp, modifier = Modifier.offset(x = -(HudBarHeight - 24.dp) / 2)
         )
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(song?.title.orEmpty(), color = MobileTheme.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song?.artist.orEmpty(), color = MobileTheme.textSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song?.title.orEmpty(), color = palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song?.artist.orEmpty(), color = palette.textSecondary, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         CarClock(fontSize = 20f)
         Spacer(Modifier.width(8.dp))
@@ -1290,7 +1297,7 @@ private fun VideoTopBar(viewModel: MusicViewModel, song: Song?, onClose: () -> U
                 if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 if (isFavorite) "Remove from favorites" else "Add to favorites",
                 onClick = { viewModel.toggleFavorite(song.path) },
-                tint = if (isFavorite) FavoriteRed else MobileTheme.text,
+                tint = if (isFavorite) FavoriteRed else palette.text,
                 size = HudBarHeight, glyph = 26.dp, filled = false,
                 modifier = Modifier.graphicsLayer { scaleX = heartScale.value; scaleY = heartScale.value }
             )
@@ -1313,6 +1320,7 @@ private fun VideoTopBar(viewModel: MusicViewModel, song: Song?, onClose: () -> U
 /** Video mode, bottom: the seek line, then the transport with play mode and radio at the screen edges. */
 @Composable
 private fun VideoControlDeck(viewModel: MusicViewModel, song: Song?, backdrop: Backdrop) {
+    val palette = carPalette
     val isPlaying by viewModel.isPlaying.collectAsState()
     val mode by viewModel.playbackMode.collectAsState()
     val (modeIcon, modeLabel, modeActive) = modeLook(mode)
@@ -1322,7 +1330,7 @@ private fun VideoControlDeck(viewModel: MusicViewModel, song: Song?, backdrop: B
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             CarIconButton(
                 modeIcon, modeLabel, onClick = { viewModel.cyclePlaybackMode() }, size = 44.dp, glyph = 22.dp,
-                tint = if (modeActive) MobileTheme.accent else MobileTheme.text,
+                tint = if (modeActive) palette.accent else palette.text,
                 modifier = Modifier.align(Alignment.CenterStart).offset(x = (-11).dp)
             )
             VideoTransport(viewModel, isPlaying)

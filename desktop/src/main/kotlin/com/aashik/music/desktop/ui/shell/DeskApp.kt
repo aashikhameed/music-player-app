@@ -289,20 +289,26 @@ internal fun DeskApp(preview: DeskPreview? = null) {
                     )
                 }
                 // The native video view draws above Compose, so it is hidden while a sheet or dialog is up.
-                current?.takeIf { videoOpen }?.let { DeskVideoScreen(it, hidden = sheetSong != null || deleteSong != null, onClose = { videoOpen = false }) }
+                current?.takeIf { videoOpen }?.let {
+                    CompositionLocalProvider(LocalDesk provides palette.onVideo()) {
+                        DeskVideoScreen(it, hidden = sheetSong != null || deleteSong != null, onClose = { videoOpen = false })
+                    }
+                }
             }
             // Floating glass over the content column: mini player + search suggestions.
-            DeskFloatingLayer(
-                song = current, isPlaying = isPlaying, shuffle = shuffle, repeat = repeat,
-                lyricsOpen = panelOpen && panel == RightPanel.LYRICS, queueOpen = panelOpen && panel == RightPanel.QUEUE, actions = actions,
-                onLyrics = { if (panelOpen && panel == RightPanel.LYRICS) panelOpen = false else { panel = RightPanel.LYRICS; panelOpen = true } },
-                onQueue = { if (panelOpen && panel == RightPanel.QUEUE) panelOpen = false else { panel = RightPanel.QUEUE; panelOpen = true } },
-                onMore = { current?.let { sheetSong = it } },
-                radioLoading = radioLoading, radioActive = radioActive, onRadio = { current?.let { startRadio(it) } },
-                download = downloadState, onDownload = { current?.let { download(it) } },
-                videoOpen = videoOpen, onVideo = { videoOpen = !videoOpen },
-                modifier = Modifier.fillMaxSize().padding(start = if (videoOpen) 0.dp else 220.dp, end = if (panelOpen && !videoOpen) 280.dp else 0.dp)
-            )
+            CompositionLocalProvider(LocalDesk provides if (videoOpen) palette.onVideo() else palette) {
+                DeskFloatingLayer(
+                    song = current, isPlaying = isPlaying, shuffle = shuffle, repeat = repeat,
+                    lyricsOpen = panelOpen && !videoOpen && panel == RightPanel.LYRICS, queueOpen = panelOpen && !videoOpen && panel == RightPanel.QUEUE, actions = actions,
+                    onLyrics = { if (panelOpen && !videoOpen && panel == RightPanel.LYRICS) panelOpen = false else { panel = RightPanel.LYRICS; panelOpen = true; videoOpen = false } },
+                    onQueue = { if (panelOpen && !videoOpen && panel == RightPanel.QUEUE) panelOpen = false else { panel = RightPanel.QUEUE; panelOpen = true; videoOpen = false } },
+                    onMore = { current?.let { sheetSong = it } },
+                    radioLoading = radioLoading, radioActive = radioActive, onRadio = { current?.let { startRadio(it) } },
+                    download = downloadState, onDownload = { current?.let { download(it) } },
+                    videoOpen = videoOpen, onVideo = { videoOpen = !videoOpen },
+                    modifier = Modifier.fillMaxSize().padding(start = if (videoOpen) 0.dp else 220.dp, end = if (panelOpen && !videoOpen) 280.dp else 0.dp)
+                )
+            }
             val s = sheetSong
             DeskSongActionSheet(
                 s,

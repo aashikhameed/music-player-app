@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.aashik.music.model.DriveSide
 import com.aashik.music.model.Song
 import com.aashik.music.ui.designsystem.CircularProgressIndicator
+import com.aashik.music.ui.mobile.glass.MobilePalette
 import com.aashik.music.ui.mobile.glass.MobileTheme
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -59,6 +60,12 @@ import com.kyant.backdrop.effects.vibrancy
 
 /** Driver's side, provided by CarGlassApp; mirrors navigation, controls, sheets and settings toward the driver. */
 internal val LocalDriveSide = compositionLocalOf { DriveSide.RIGHT }
+
+/** Overrides the app theme's colours for a subtree, such as the controls over a video; null follows the theme. */
+internal val LocalCarPalette = compositionLocalOf<MobilePalette?> { null }
+
+internal val carPalette: MobilePalette
+    @Composable get() = LocalCarPalette.current ?: MobileTheme.palette
 
 /** Library layer recorded for the glass surfaces (capsule, sheets); null outside CarGlassApp. */
 internal val LocalCarBackdrop = compositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
@@ -164,13 +171,14 @@ internal fun CarIconButton(
     size: Dp = CarDims.Target,
     width: Dp = size, // wider than [size] draws a pill
     glyph: Dp = 26.dp,
-    tint: Color = MobileTheme.text,
+    tint: Color = carPalette.text,
     filled: Boolean = false,
     active: Boolean = false,
     loading: Boolean = false,
     progress: Float? = null,
     enabled: Boolean = true
 ) {
+    val palette = carPalette
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val isFocused by interaction.collectIsFocusedAsState()
@@ -181,17 +189,17 @@ internal fun CarIconButton(
     )
     val fill by animateColorAsState(
         when {
-            active -> MobileTheme.accent
-            isFocused -> MobileTheme.accent.copy(alpha = 0.35f)
-            filled -> carIdleFill
-            pressed -> MobileTheme.text.copy(alpha = 0.10f)
+            active -> palette.accent
+            isFocused -> palette.accent.copy(alpha = 0.35f)
+            filled -> palette.text.copy(alpha = 0.08f)
+            pressed -> palette.text.copy(alpha = 0.10f)
             else -> Color.Transparent
         },
         tween(200), label = "carBtnFill"
     )
     val glyphTint = when {
-        active -> MobileTheme.onText
-        isFocused -> MobileTheme.accent
+        active -> palette.onText
+        isFocused -> palette.accent
         else -> tint
     }
     Box(

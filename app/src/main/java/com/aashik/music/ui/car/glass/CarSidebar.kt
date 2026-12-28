@@ -199,6 +199,7 @@ internal fun CarClock(
             delay(15_000L)
         }
     }
+    val palette = carPalette
     val digits = now.substringBefore(' ')
     val amPm = now.substringAfter(' ', "")
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
@@ -207,10 +208,10 @@ internal fun CarClock(
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = fontSize.sp, letterSpacing = (-0.3).sp)) { append(digits) }
                 if (showAmPm && amPm.isNotEmpty()) {
                     append(" ")
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = (fontSize * 0.55f).sp, color = MobileTheme.textSecondary)) { append(amPm) }
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = (fontSize * 0.55f).sp, color = palette.textSecondary)) { append(amPm) }
                 }
             },
-            color = MobileTheme.text,
+            color = palette.text,
             maxLines = 1
         )
     }

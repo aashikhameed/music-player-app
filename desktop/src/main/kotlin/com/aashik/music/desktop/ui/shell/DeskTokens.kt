@@ -56,6 +56,10 @@ internal val DeskLight = DeskPalette(
     onAccent = Color.White
 )
 
+/** Colours over a video: the surround is black, so glyphs are light in every theme. */
+internal fun DeskPalette.onVideo(): DeskPalette =
+    (if (this == DeskLight) DeskDark else this).copy(textSecondary = Color.White.copy(alpha = 0.75f))
+
 internal enum class DeskThemeMode(val label: String) { LIGHT("Light"), DARK("Dark"), ARTWORK("Album Art") }
 
 internal object DeskPrefs {
